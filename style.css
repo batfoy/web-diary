@@ -4684,3 +4684,15 @@ body.theme-dark .scroll-to-top-btn {
 #achievements-modal {
     z-index: 1100; /* выше bottom-nav (1000) */
 }
+/* === ПОДМОДАЛКА ДЕТАЛИ ДОСТИЖЕНИЯ: ПОВЕРХ МОДАЛКИ ДОСТИЖЕНИЙ === */
+#achievement-detail-modal {
+    z-index: 1200; /* выше #achievements-modal (1100) */
+}
+
+#achievement-detail-modal .modal-backdrop {
+    z-index: 1;
+}
+
+#achievement-detail-modal .modal-content {
+    z-index: 2;
+}
