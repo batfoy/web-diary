@@ -1277,6 +1277,32 @@
         </button>
     </div>
 
+    <!-- МОДАЛКА: ЗАПИСИ КОНКРЕТНОГО ДНЯ (открывается из календаря) -->
+    <div id="day-entries-modal" class="modal hidden fullscreen-modal">
+        <div class="modal-backdrop"></div>
+        <div class="modal-content fullscreen-content day-entries-modal-content">
+            <div class="entry-modal-header">
+                <button id="close-day-entries-btn" class="back-btn-icon" data-i18n-title="common.back">
+                    <span id="icon-back-day-entries"></span>
+                </button>
+                <h2 id="day-entries-title" class="ds-header-title">—</h2>
+                <span style="width:34px;"></span>
+            </div>
+
+            <div id="day-entries-list" class="day-entries-list"></div>
+
+            <div class="day-entries-footer">
+                <button id="day-entries-add-btn" class="btn-primary day-entries-add-btn" type="button">
+                    <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="12" y1="4" x2="12" y2="20"></line>
+                        <line x1="4" y1="12" x2="20" y2="12"></line>
+                    </svg>
+                    <span data-i18n="dayEntries.add">Добавить запись</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <div id="toast-container" class="toast-container"></div>
     
     <script src="db.js"></script>

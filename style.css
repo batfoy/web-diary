@@ -4564,7 +4564,8 @@ body:not(.theme-dark) .ach-toast-name { color: #b8860b; }
 }
 
 .ach-card.unlocked .ach-svg {
-    filter: brightness(0) saturate(100%) invert(85%) sepia(40%) saturate(600%) hue-rotate(5deg) brightness(105%) contrast(101%);
+    filter: none;
+    opacity: 1;
 }
 
 /* === ⬆️ КНОПКА "НАВЕРХ" === */
@@ -4611,4 +4612,75 @@ body:not(.theme-dark) .ach-toast-name { color: #b8860b; }
 body.theme-dark .scroll-to-top-btn {
     background: var(--surface-variant);
     border-color: var(--accent-color);
+}
+
+/* ============================================
+   МОДАЛКА: ЗАПИСИ КОНКРЕТНОГО ДНЯ
+   ============================================ */
+.day-entries-modal-content {
+    display: flex;
+    flex-direction: column;
+}
+
+.day-entries-list {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.day-entries-list .entry-card {
+    margin: 0;
+}
+
+/* Пустое состояние (на всякий случай — если день стал пустым после удаления) */
+.day-entries-empty {
+    text-align: center;
+    color: var(--text-muted);
+    padding: 40px 20px;
+    font-size: 0.95em;
+}
+
+/* Футер с кнопкой "+" */
+.day-entries-footer {
+    flex-shrink: 0;
+    padding: 12px 15px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border-color);
+    background: var(--surface);
+}
+
+.day-entries-add-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px;
+    font-size: 1em;
+    background: #2e7d32;
+}
+
+/* === МОДАЛКА ДНЯ: ПОВЕРХ ВСЕГО === */
+#day-entries-modal {
+    z-index: 1100; /* выше bottom-nav (1000) и календаря (999) */
+}
+
+#day-entries-modal .modal-backdrop {
+    z-index: 1;
+}
+
+#day-entries-modal .modal-content {
+    z-index: 2;
+}
+
+/* === МОДАЛКА ДОСТИЖЕНИЙ: ПОЛНОЭКРАННО, БЕЗ ОТСТУПА ПОД ТАБ-БАР === */
+#achievements-modal .fullscreen-content {
+    padding-bottom: 0;
+}
+
+#achievements-modal {
+    z-index: 1100; /* выше bottom-nav (1000) */
 }

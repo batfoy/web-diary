@@ -1175,9 +1175,11 @@ function openEntryForm(entry = null, initialMood = null, initialTriggers = null)
         setEntryBackground('default');
         tempMood = initialMood || '😐';
         tempTriggers = initialTriggers ? [...initialTriggers] : [];
-        const todayKey = getDateKey(new Date());
-        dateDisplay.dataset.date = todayKey;
-        dateText.textContent = formatPrettyDate(todayKey);
+                // Если запись создаётся из календаря на конкретную дату — используем её
+        const targetKey = window._pendingNewEntryDate || getDateKey(new Date());
+        window._pendingNewEntryDate = null; // сбрасываем
+        dateDisplay.dataset.date = targetKey;
+        dateText.textContent = formatPrettyDate(targetKey);
         isEditing = true;
         saveCloseBtn.title = I18N.t('editor.cancelBack');
     }
@@ -1900,6 +1902,111 @@ function renderCalendar() {
     renderMonthInsights();
 }
 
+// === 📅 МОДАЛКА «ЗАПИСИ ДНЯ» ===
+let _dayEntriesModalDate = null;
+
+function openDayEntriesModal(dateStr) {
+    _dayEntriesModalDate = dateStr;
+
+    // Заголовок — красивая дата
+    const title = document.getElementById('day-entries-title');
+    const prettyDate = I18N.fmtDate(new Date(dateStr + 'T12:00:00'), {
+        day: 'numeric', month: 'long', year: 'numeric'
+    });
+    if (title) title.textContent = prettyDate;
+
+    // Рендер списка
+    renderDayEntries(dateStr);
+
+    // Показать модалку
+    const modal = document.getElementById('day-entries-modal');
+    modal.classList.remove('hidden');
+
+    // Скрыть таб-бар и заблокировать скролл страницы
+    document.body.classList.add('modal-lock');
+    document.getElementById('bottomNav').classList.add('nav-hidden');
+}
+
+function closeDayEntriesModal() {
+    const modal = document.getElementById('day-entries-modal');
+    if (modal) modal.classList.add('hidden');
+
+    // Вернуть таб-бар (если другие модалки не открыты)
+    document.body.classList.remove('modal-lock');
+    document.getElementById('bottomNav').classList.remove('nav-hidden');
+
+    _dayEntriesModalDate = null;
+
+    // Закрываем и календарь, если он ещё открыт
+    const calendarModal = document.getElementById('calendar-modal');
+    if (calendarModal && !calendarModal.classList.contains('hidden')) {
+        calendarModal.classList.add('hidden');
+    }
+}
+
+function renderDayEntries(dateStr) {
+    const list = document.getElementById('day-entries-list');
+    if (!list) return;
+
+    const entries = (getDayIndex().get(dateStr) || [])
+        .slice()
+        .sort((a, b) => getEntryCreatedTime(b) - getEntryCreatedTime(a));
+
+    if (entries.length === 0) {
+        list.innerHTML = `<p class="day-entries-empty">${I18N.t('entries.emptyDay')}</p>`;
+        return;
+    }
+
+    list.innerHTML = '';
+    entries.forEach(entry => {
+        const card = buildEntryCard(entry);
+        // Явно сохраняем id на карточке (на случай, если buildEntryCard не ставит)
+        card.dataset.entryId = entry.id;
+
+        // === 🔑 КЛЮЧЕВОЕ: клик по карточке ===
+        // Не используем addEventListener на каждой карточке — вместо этого
+        // делегируем клик на контейнер (см. initDayEntriesDelegation ниже).
+        // Это надёжнее: работает и для карточек, добавленных позже.
+        list.appendChild(card);
+    });
+}
+
+// === 🖱️ ДЕЛЕГИРОВАНИЕ КЛИКОВ В МОДАЛКЕ ДНЯ ===
+// Один обработчик на контейнер — работает для всех карточек, включая будущие.
+(function initDayEntriesDelegation() {
+    const list = document.getElementById('day-entries-list');
+    if (!list) return;
+
+    list.addEventListener('click', (e) => {
+        const card = e.target.closest('.entry-card');
+        if (!card) return;
+
+        const entryId = card.dataset.entryId;
+        if (!entryId) return;
+
+        // Находим запись по id
+        const entry = diaryEntries.find(en => String(en.id) === String(entryId));
+        if (!entry) {
+            console.warn('Запись не найдена:', entryId);
+            return;
+        }
+
+        // Закрываем модалку дня и открываем редактор
+        closeDayEntriesModal();
+        openEntryForm(entry);
+    });
+})();
+
+// === 🔘 ОБРАБОТЧИКИ МОДАЛКИ ДНЯ ===
+document.getElementById('close-day-entries-btn').onclick = closeDayEntriesModal;
+document.querySelector('#day-entries-modal .modal-backdrop').onclick = closeDayEntriesModal;
+
+document.getElementById('day-entries-add-btn').onclick = () => {
+    const dateStr = _dayEntriesModalDate;
+    closeDayEntriesModal();
+    if (dateStr) startNewEntryForDate(dateStr);
+};
+
 // один делегированный клик на обе сетки календаря
 ['calendar-grid', 'calendar-grid-desktop'].forEach(id => {
     const g = document.getElementById(id);
@@ -1918,17 +2025,32 @@ function renderCalendar() {
     else if (mq.addListener) mq.addListener(onChange);
 })();
 
+// === 📅 КЛИК ПО ДНЮ В КАЛЕНДАРЕ ===
+// Пустой день → поток создания записи (mood → triggers → editor)
+// День с записями → полноэкранная модалка со списком + кнопка "+"
 function handleDayClick(dateStr) {
+    // 1. Если календарь открыт как date-picker (для смены даты в редакторе) — отдаём дату
     if (datePickerCallback) {
         const callback = datePickerCallback;
         datePickerCallback = null;
         document.querySelector('.calendar-modal-content').classList.remove('selecting-date');
         closeCalendarScreen();
         callback(dateStr);
-    } else {
-        applyDateFilter(dateStr);
-        setActiveNav('nav-entries-btn');
+        return;
     }
+
+    // 2. Есть ли записи в этот день?
+    const dayEntries = getDayIndex().get(dateStr) || [];
+
+    if (dayEntries.length === 0) {
+        // Пустой день → сразу создаём новую запись на эту дату
+        closeCalendarScreen();
+        startNewEntryForDate(dateStr);
+        return;
+    }
+
+    // 3. День с записями → полноэкранная модалка
+    openDayEntriesModal(dateStr);
 }
 
 function applyDateFilter(dateKey) {
@@ -1976,8 +2098,10 @@ function openDatePicker(callback) {
     document.querySelector('.calendar-modal-content').classList.add('selecting-date');
 }
 
-function closeCalendarScreen() { 
-    document.getElementById('calendar-modal').classList.add('hidden'); 
+function closeCalendarScreen() {
+    document.getElementById('calendar-modal').classList.add('hidden');
+    // На всякий случай закрываем модалку дня
+    if (typeof closeDayEntriesModal === 'function') closeDayEntriesModal();
     updateBodyScrollLock();
 }
 
@@ -3427,6 +3551,9 @@ document.getElementById('prev-month-btn').onclick = () => changeCalendarMonth(-1
 document.getElementById('next-month-btn').onclick = () => changeCalendarMonth(1);
 document.getElementById('prev-month-desktop').onclick = () => changeCalendarMonth(-1);
 document.getElementById('next-month-desktop').onclick = () => changeCalendarMonth(1);
+
+const backDayEntriesSlot = document.getElementById('icon-back-day-entries');
+if (backDayEntriesSlot) backDayEntriesSlot.innerHTML = NAV_ICONS.back;
 
 
 // Обработчики для модалки списка триггеров
@@ -6036,6 +6163,16 @@ function startTriggersFlow(mood) {
     openTriggersModal('new');
 }
 
+// === ✏️ НОВАЯ ЗАПИСЬ НА КОНКРЕТНУЮ ДАТУ ===
+// Открывает поток: mood-modal → triggers → entry-modal, но с заранее заданной датой.
+function startNewEntryForDate(dateStr) {
+    // Запоминаем дату, чтобы openEntryForm её подхватил
+    window._pendingNewEntryDate = dateStr;
+
+    // Открываем выбор настроения (как при "+")
+    openMoodModal(true, false);
+}
+
 function openTriggersModal(mode) {
     triggersModalMode = mode;
     triggersSelection = mode === 'edit' ? [...tempTriggers] : [];
@@ -6772,13 +6909,10 @@ function checkAchievements() {
         const cur = ach.cur(stats);
         if (cur < ach.target || unlocked[ach.id]) return;
 
-        // Разблокировано ВПЕРВЫЕ в этом проходе
         unlocked[ach.id] = Date.now();
         changed = true;
 
-        // Скрытое ли это достижение (до разблокировки оно было скрытым)?
         const wasHidden = !!ach.hidden;
-
         const name = I18N.t(`ach.${ach.id}.name`);
         const toastKey = wasHidden ? 'ach.unlockedToastHidden' : 'ach.unlockedToast';
 
@@ -6787,9 +6921,26 @@ function checkAchievements() {
 
     if (changed) {
         localStorage.setItem('ds_achievements_v1', JSON.stringify(unlocked));
-        // Пересчитываем collector после разблокировки остальных
         checkCollectorAfterUnlock();
+        renderAchievements();
     }
+
+    return unlocked;
+}
+
+function checkCollectorAfterUnlock() {
+    let unlocked;
+    try { unlocked = JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
+    catch { return; }
+    if (unlocked.collector) return;
+
+    const others = ACHIEVEMENTS.filter(a => a.id !== 'collector');
+    const allDone = others.every(a => !!unlocked[a.id]);
+    if (!allDone) return;
+
+    unlocked.collector = Date.now();
+    localStorage.setItem('ds_achievements_v1', JSON.stringify(unlocked));
+    showAchievementToast(I18N.t('ach.unlockedToast', { name: I18N.t('ach.collector.name') }));
 }
 
 // === 🏆 Коллекционер: разблокируется, когда все остальные уже открыты ===
@@ -6808,14 +6959,61 @@ function checkCollectorAfterUnlock() {
     showAchievementToast(I18N.t('ach.unlockedToast', { name: I18N.t('ach.collector.name') }));
 }
 
-// === 🏅 ТОСТ ДОСТИЖЕНИЯ: очередь, чтобы при массовой разблокировке тосты не наслаивались ===
-const _achToastQueue = [];
-let _achToastBusy = false;
-
-function showAchievementToast(achId) {
-    _achToastQueue.push(achId);
-    if (!_achToastBusy) nextAchievementToast();
+// === 🏆 Коллекционер: разблокируется, когда все остальные уже открыты ===
+function checkCollectorAfterUnlock() {
+    let unlocked;
+    try { unlocked = JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
+    catch { return; }
+    if (unlocked.collector) return;
+    const others = ACHIEVEMENTS.filter(a => a.id !== 'collector');
+    const allDone = others.every(a => !!unlocked[a.id]);
+    if (!allDone) return;
+    unlocked.collector = Date.now();
+    localStorage.setItem('ds_achievements_v1', JSON.stringify(unlocked));
+    showAchievementToast(I18N.t('ach.unlockedToast', { name: I18N.t('ach.collector.name') }));
 }
+
+// === 🏅 ТОСТ ДОСТИЖЕНИЯ: очередь, чтобы при массовой разблокировке тосты не наслаивались ===
+let _achToastBusy = false;
+let _achToastQueue = [];
+let _achToastShowing = false;
+
+function showAchievementToast(text) {
+    _achToastQueue.push(text);
+    if (!_achToastShowing) _processAchToastQueue();
+}
+
+function _processAchToastQueue() {
+    if (_achToastQueue.length === 0) { _achToastShowing = false; return; }
+    _achToastShowing = true;
+
+    const text = _achToastQueue.shift();
+    const toast = document.createElement('div');
+    toast.className = 'ach-toast';
+    toast.innerHTML = `
+        <span class="ach-toast-trophy">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 5"/><path d="M17 6h3a3 3 0 0 1-3 5"/></svg>
+        </span>
+        <span class="ach-toast-text">
+            <span class="ach-toast-title">${I18N.t('ach.congrats')}</span>
+            <span class="ach-toast-name">${text}</span>
+        </span>
+    `;
+    document.body.appendChild(toast);
+
+    requestAnimationFrame(() => toast.classList.add('show'));
+
+    const delay = _achToastQueue.length >= 2 ? 1600 : 3200;
+    setTimeout(() => {
+        toast.classList.remove('show');
+        toast.classList.add('hide');
+        setTimeout(() => {
+            toast.remove();
+            _processAchToastQueue();
+        }, 400);
+    }, delay);
+}
+
 
 function nextAchievementToast() {
     const id = _achToastQueue.shift();
@@ -6857,10 +7055,7 @@ function renderAchievements() {
     const grid = document.getElementById('achievements-grid');
     if (!grid) return;
 
-    // Считаем ОДИН раз на весь рендер
     const stats = computeAchievementStats();
-
-    // Читаем unlocked ОДИН раз
     let unlockedMap;
     try { unlockedMap = JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
     catch { unlockedMap = {}; }
@@ -6887,12 +7082,21 @@ function renderAchievements() {
     if (counter) counter.textContent = I18N.t('ach.counter', { a: count, b: ACHIEVEMENTS.length });
 }
 
+
 let _achDetailId = null;
+
 function openAchievementDetail(id) {
     const ach = ACHIEVEMENTS.find(a => a.id === id);
     if (!ach) return;
 
-    const unlocked = isAchievementUnlocked(id);
+    _achDetailId = id;
+
+    // Читаем unlocked из localStorage напрямую — без отдельной функции
+    let unlockedMap;
+    try { unlockedMap = JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
+    catch { unlockedMap = {}; }
+    const unlocked = !!unlockedMap[id];
+
     const stats = computeAchievementStats();
     const current = Math.min(ach.cur(stats), ach.target);
 
@@ -6904,7 +7108,6 @@ function openAchievementDetail(id) {
     iconEl.classList.toggle('locked', !unlocked);
     nameEl.textContent = I18N.t(`ach.${id}.name`);
 
-    // Условие показываем ВСЕГДА. Поздравление — только если разблокировано.
     const desc = I18N.t(`ach.${id}.desc`);
     const progressLine = unlocked
         ? `✓ ${current} / ${ach.target}`
@@ -6913,6 +7116,8 @@ function openAchievementDetail(id) {
     textEl.innerHTML = unlocked
         ? `<strong>${I18N.t('ach.congrats')}</strong><br>${desc}<br><small>${progressLine}</small>`
         : `${desc}<br><small>${progressLine}</small>`;
+
+    document.getElementById('achievement-detail-modal').classList.remove('hidden');
 }
 
 function closeAchievementDetail() {
