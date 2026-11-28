@@ -1,161 +1,221 @@
-const LS_KEY = 'my_web_diary_entries_v2'; // Добавлено для миграции
 // === 🗄️ IndexedDB ОБЁРТКА ===
+// Только работа с хранилищем. Никаких ссылок на глобальные переменные script.js.
+// Все операции возвращают Promise и корректно обрабатывают abort/error транзакции.
+
+const LS_KEY = 'my_web_diary_entries_v2'; // ключ для миграции v1 → IndexedDB
 const DB_NAME = 'MyWebDiaryDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'entries';
 
 let db = null;
 
-// Инициализация базы данных
+// === 🛡️ Проверка доступности IndexedDB (приватный режим Safari и т.п.) ===
+function isIndexedDBAvailable() {
+    try {
+        return typeof indexedDB !== 'undefined' && indexedDB !== null;
+    } catch {
+        return false;
+    }
+}
+
+// === ⚙️ Инициализация базы данных ===
+// Возвращает Promise<IDBDatabase>. Повторные вызовы переиспользуют соединение.
 function initDB() {
+    if (db) return Promise.resolve(db);
+
     return new Promise((resolve, reject) => {
-        const request = indexedDB.open(DB_NAME, DB_VERSION);
-        
-        request.onerror = () => reject(request.error);
+        if (!isIndexedDBAvailable()) {
+            reject(new Error('IndexedDB is not available in this environment'));
+            return;
+        }
+
+        let request;
+        try {
+            request = indexedDB.open(DB_NAME, DB_VERSION);
+        } catch (err) {
+            reject(err);
+            return;
+        }
+
+        request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
         request.onsuccess = () => {
             db = request.result;
+
+            // Если другое вкладка откроет новую версию БД — закрываем соединение
+            db.onversionchange = () => {
+                db.close();
+                db = null;
+            };
+
             resolve(db);
         };
-        
+
         request.onupgradeneeded = (event) => {
             const database = event.target.result;
             if (!database.objectStoreNames.contains(STORE_NAME)) {
-                const objectStore = database.createObjectStore(STORE_NAME, { keyPath: 'id' });
-                objectStore.createIndex('date', 'date', { unique: false });
-                objectStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+                const store = database.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                store.createIndex('date', 'date', { unique: false });
+                store.createIndex('updatedAt', 'updatedAt', { unique: false });
             }
         };
     });
 }
 
-// Получить все записи
-function dbGetAll() {
-    return new Promise((resolve, reject) => {
-        const transaction = db.transaction([STORE_NAME], 'readonly');
-        const store = transaction.objectStore(STORE_NAME);
-        const request = store.getAll();
-        
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => resolve(request.result);
-    });
+// === 🔒 Внутренний хелпер: гарантирует, что db инициализирована ===
+async function ensureDB() {
+    if (!db) await initDB();
+    return db;
 }
 
-// Сохранить или обновить запись
-function dbPut(entry) {
-    return new Promise((resolve, reject) => {
-        const transaction = db.transaction([STORE_NAME], 'readwrite');
-        const store = transaction.objectStore(STORE_NAME);
-        const request = store.put(entry);
-        
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => resolve(request.result);
-    });
-}
-
-// Удалить запись по ID
-function dbDelete(id) {
-    return new Promise((resolve, reject) => {
-        const transaction = db.transaction([STORE_NAME], 'readwrite');
-        const store = transaction.objectStore(STORE_NAME);
-        const request = store.delete(id);
-        
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => resolve();
-    });
-}
-
-// Очистить все записи
-function dbClear() {
-    return new Promise((resolve, reject) => {
-        const transaction = db.transaction([STORE_NAME], 'readwrite');
-        const store = transaction.objectStore(STORE_NAME);
-        const request = store.clear();
-        
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => resolve();
-    });
-}
-
-// Миграция из localStorage в IndexedDB
-async function migrateFromLocalStorage() {
-    const stored = localStorage.getItem(LS_KEY);
-    if (!stored) return false;
-    
-    try {
-        const entries = JSON.parse(stored);
-        if (Array.isArray(entries) && entries.length > 0) {
-            let migratedCount = 0;
-
-            for (const entry of entries) {
-                // Пропускаем битые записи (без id или не объекты)
-                if (!entry || typeof entry !== 'object' || !entry.id) {
-                    console.warn('Пропущена битая запись при миграции:', entry);
-                    continue;
-                }
-
-                // Проверяем, что дата валидная
-                if (!entry.date || isNaN(new Date(entry.date).getTime())) {
-                    console.warn('Пропущена запись с невалидной датой:', entry);
-                    continue;
-                }
-
-                try {
-                    await dbPut(entry);
-                    migratedCount++;
-                } catch (e) {
-                    console.warn('Не удалось мигрировать запись:', entry.id, e);
-                }
-            }
-
-            // ВСЕГДА удаляем localStorage, даже если часть записей пропущена
-            // Это предотвращает зацикливание миграции
-            localStorage.removeItem(LS_KEY);
-
-            console.log(`Миграция завершена: ${migratedCount} из ${entries.length} записей`);
-            return true;
+// === 📦 Универсальный исполнитель транзакции ===
+// Принимает (mode, callback(store) -> IDBRequest | void).
+// Резолвится по transaction.oncomplete, реджектится по onerror/onabort.
+function runTransaction(mode, executor) {
+    return ensureDB().then(() => new Promise((resolve, reject) => {
+        let transaction;
+        try {
+            transaction = db.transaction([STORE_NAME], mode);
+        } catch (err) {
+            reject(err);
+            return;
         }
-    } catch (error) {
-        console.error('Ошибка миграции:', error);
-    }
-    
-    return false;
+
+        const store = transaction.objectStore(STORE_NAME);
+        let result;
+
+        transaction.oncomplete = () => resolve(result);
+        transaction.onerror = () => reject(transaction.error || new Error('Transaction error'));
+        transaction.onabort = () => reject(transaction.error || new Error('Transaction aborted'));
+
+        try {
+            const request = executor(store);
+            if (request) request.onsuccess = () => { result = request.result; };
+        } catch (err) {
+            try { transaction.abort(); } catch {}
+            reject(err);
+        }
+    }));
 }
 
+// === 📥 Получить все записи ===
+function dbGetAll() {
+    return runTransaction('readonly', (store) => store.getAll());
+}
 
-// Массовое сохранение всех записей (используется при миграции и импорте)
-async function saveAllToIndexedDB() {
-    if (!db) {
-        console.warn('IndexedDB не инициализирована');
-        throw new Error('DB not initialized');
+// === 💾 Сохранить или обновить запись ===
+function dbPut(entry) {
+    if (!entry || typeof entry !== 'object' || !entry.id) {
+        return Promise.reject(new Error('dbPut: entry must be an object with id'));
+    }
+    return runTransaction('readwrite', (store) => store.put(entry));
+}
+
+// === 🗑️ Удалить запись по ID ===
+function dbDelete(id) {
+    return runTransaction('readwrite', (store) => store.delete(id));
+}
+
+// === 🧹 Очистить всё хранилище (используется только в dev/сбросе) ===
+function dbClear() {
+    return runTransaction('readwrite', (store) => store.clear());
+}
+
+// === 🔁 Миграция v1 (localStorage) → IndexedDB ===
+// Возвращает true, если была реальная миграция (>=1 запись перенесена).
+// Если данных нет или они битые — ключ всё равно чистим, чтобы не зацикливаться.
+async function migrateFromLocalStorage() {
+    let stored;
+    try {
+        stored = localStorage.getItem(LS_KEY);
+    } catch {
+        return false; // localStorage недоступен — мигрировать нечего
+    }
+    if (!stored) return false;
+
+    let parsed;
+    try {
+        parsed = JSON.parse(stored);
+    } catch (err) {
+        console.error('migrateFromLocalStorage: bad JSON', err);
+        try { localStorage.removeItem(LS_KEY); } catch {}
+        return false;
     }
 
+    if (!Array.isArray(parsed)) {
+        try { localStorage.removeItem(LS_KEY); } catch {}
+        return false;
+    }
+
+    await ensureDB();
+
+    let migrated = 0;
+    for (const entry of parsed) {
+        if (!entry || typeof entry !== 'object' || !entry.id) {
+            console.warn('Пропущена битая запись при миграции:', entry);
+            continue;
+        }
+        if (!entry.date || isNaN(new Date(entry.date).getTime())) {
+            console.warn('Пропущена запись с невалидной датой:', entry);
+            continue;
+        }
+        try {
+            await dbPut(entry);
+            migrated++;
+        } catch (e) {
+            console.warn('Не удалось мигрировать запись:', entry.id, e);
+        }
+    }
+
+    // Всегда чистим ключ, чтобы миграция не зациклилась (даже если 0 записей)
+    try { localStorage.removeItem(LS_KEY); } catch {}
+    if (migrated > 0) console.log(`Миграция завершена: ${migrated} из ${parsed.length} записей`);
+    return migrated > 0;
+}
+
+// === 💾 Массовая перезапись хранилища ===
+// ВАЖНО: больше не читает глобальную diaryEntries. Принимает массив явно.
+// Удаляет из БД записи, которых нет в переданном массиве, и записывает актуальные.
+async function saveAllToIndexedDB(entries) {
+    if (!Array.isArray(entries)) {
+        throw new Error('saveAllToIndexedDB: entries must be an array');
+    }
+    await ensureDB();
+
+    const newKeys = new Set(entries.map(e => e && e.id).filter(Boolean));
+
     return new Promise((resolve, reject) => {
-        const transaction = db.transaction([STORE_NAME], 'readwrite');
+        let transaction;
+        try {
+            transaction = db.transaction([STORE_NAME], 'readwrite');
+        } catch (err) {
+            reject(err);
+            return;
+        }
+
         const store = transaction.objectStore(STORE_NAME);
 
-        // 1. Получаем все существующие ключи в базе
-        const getAllKeysRequest = store.getAllKeys();
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error || new Error('Transaction error'));
+        transaction.onabort = () => reject(transaction.error || new Error('Transaction aborted'));
 
-        getAllKeysRequest.onsuccess = () => {
-            const existingKeys = new Set(getAllKeysRequest.result);
-            const newKeys = new Set(diaryEntries.map(e => e.id));
+        const keysReq = store.getAllKeys();
+        keysReq.onerror = () => reject(keysReq.error);
 
-            // 2. Удаляем ТОЛЬКО те записи, которых больше нет в массиве
-            for (const key of existingKeys) {
-                if (!newKeys.has(key)) {
-                    store.delete(key);
+        keysReq.onsuccess = () => {
+            try {
+                const existingKeys = new Set(keysReq.result);
+                // Удаляем только те, что исчезли из массива
+                for (const key of existingKeys) {
+                    if (!newKeys.has(key)) store.delete(key);
                 }
-            }
-
-            // 3. Записываем/перезаписываем актуальные записи
-            for (const entry of diaryEntries) {
-                store.put(entry);
+                // Пишем/перезаписываем актуальные
+                for (const entry of entries) {
+                    if (entry && entry.id) store.put(entry);
+                }
+            } catch (err) {
+                try { transaction.abort(); } catch {}
+                reject(err);
             }
         };
-
-        // 4. Обработка завершения транзакции
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(new Error('Transaction aborted'));
     });
 }

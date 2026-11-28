@@ -6,6 +6,8 @@
 const CACHE_VERSION = 'v3.41';
 const CACHE_NAME = `my-web-diary-${CACHE_VERSION}`;
 
+// === 📦 СПИСОК ФАЙЛОВ ДЛЯ ОФЛАЙН-КЭША ===
+// ВАЖНО: добавляй сюда КАЖДЫЙ новый статический файл (лого, картинки, эмодзи).
 const urlsToCache = [
     './index.html',
     './style.css',
@@ -15,23 +17,55 @@ const urlsToCache = [
     './purify.min.js',
     './manifest.json',
     './icon-192.png',
-    './icon-512.png',      // ← для установки PWA
-    './bg-landscape.webp', // ← фоны (если есть у тебя)
-    './bg-perry.webp'      // ← фоны (если есть у тебя)
+    './icon-512.png',
+    './icon.svg',              // ← иконка в шапке
+    './logo-transparent.png',  // ← заставка
+    './pages.png',             // ← заставка
+    './bg-landscape.webp',
+    './bg-perry.webp',
+    // Эмодзи настроений (10 SVG)
+    './emojis/1.svg','./emojis/2.svg','./emojis/3.svg','./emojis/4.svg','./emojis/5.svg',
+    './emojis/6.svg','./emojis/7.svg','./emojis/8.svg','./emojis/9.svg','./emojis/10.svg',
+        // Иконки достижений
+    './icons/ach-newbie.svg',
+    './icons/ach-apprentice.svg',
+    './icons/ach-master.svg',
+    './icons/ach-eternal.svg',
+    './icons/ach-tireless.svg',
+    './icons/ach-nights.svg',
+    './icons/ach-multifaceted.svg',
+    './icons/ach-rich.svg',
+    './icons/ach-colorful.svg',
+    './icons/ach-stability.svg',
+    './icons/ach-iron.svg',
+    './icons/ach-prodigal.svg',
+    './icons/ach-fullSpectrum.svg',
+    './icons/ach-kaleidoscope.svg',
+    './icons/ach-deepWell.svg',
+    './icons/ach-owl.svg',
+    './icons/ach-nightGuard.svg',
+    './icons/ach-earlyBird.svg',
+    './icons/ach-sunStreak.svg',
+    './icons/ach-chronicler.svg',
+    './icons/ach-philosopher.svg',
+    './icons/ach-tagMaster.svg',
+    './icons/ach-archivist.svg',
+    './icons/ach-legend.svg',
+    './icons/ach-collector.svg',
 ];
 
 // === INSTALL: кэшируем файлы при первой установке ===
+// Используем Promise.allSettled — один 404 не сломает весь кэш (в отличие от addAll)
 self.addEventListener('install', (event) => {
     self.skipWaiting();
-    
     event.waitUntil(
-        caches.open(CACHE_NAME)
-            .then((cache) => {
-                console.log('Opened cache:', CACHE_NAME);
-                return cache.addAll(urlsToCache).catch(err => {
-                    console.warn('Некоторые файлы не закэшировались:', err);
-                });
-            })
+        caches.open(CACHE_NAME).then((cache) =>
+            Promise.allSettled(
+                urlsToCache.map((url) =>
+                    cache.add(url).catch((err) => console.warn('Не закэшировано:', url, err))
+                )
+            )
+        )
     );
 });
 
@@ -57,30 +91,40 @@ self.addEventListener('activate', (event) => {
 // === FETCH: стратегия stale-while-revalidate ===
 self.addEventListener('fetch', (event) => {
     if (event.request.method !== 'GET') return;
-    
+
     const url = new URL(event.request.url);
     if (url.origin !== self.location.origin) return;
 
     event.respondWith(
-        caches.open(CACHE_NAME).then(async (cache) => {
+        (async () => {
+            const cache = await caches.open(CACHE_NAME);
             const cached = await cache.match(event.request);
-            
-            const networkPromise = fetch(event.request).then((response) => {
-                if (response.ok) {
-                    cache.put(event.request, response.clone())
-                        .catch(err => console.warn('Cache put failed:', err));
-                }
-                return response;
-            }).catch(() => null);
+
+            const networkPromise = fetch(event.request)
+                .then((response) => {
+                    if (response.ok) {
+                        cache.put(event.request, response.clone())
+                            .catch((err) => console.warn('Cache put failed:', err));
+                    }
+                    return response;
+                })
+                .catch(() => null);
 
             if (cached) {
                 event.waitUntil(networkPromise);
                 return cached;
             }
-            
-            return (await networkPromise) ||
-                   (event.request.mode === 'navigate' ? caches.match('./index.html') : null);
-        })
+
+            const networkResponse = await networkPromise;
+            if (networkResponse) return networkResponse;
+
+            // Офлайн: для навигации отдаём index.html, иначе — 504
+            if (event.request.mode === 'navigate') {
+                const fallback = await caches.match('./index.html');
+                if (fallback) return fallback;
+            }
+            return new Response('Offline', { status: 504, statusText: 'Offline' });
+        })()
     );
 });
 

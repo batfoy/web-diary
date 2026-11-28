@@ -1,14 +1,28 @@
-// === 🛠️ ПОЛИФИЛЛ ДЛЯ CANVAS (закругленные углы для старых Safari/iOS) ===
+// Полифилл roundRect для старых Safari/iOS. Поддерживает число или [tl, tr, br, bl].
 if (!CanvasRenderingContext2D.prototype.roundRect) {
     CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
-        if (w < 2 * r) r = w / 2;
-        if (h < 2 * r) r = h / 2;
+        let radii;
+        if (Array.isArray(r)) {
+            radii = r.length === 4 ? r : [r[0] || 0, r[0] || 0, r[0] || 0, r[0] || 0];
+        } else {
+            radii = [r, r, r, r];
+        }
+        // Ограничиваем радиусы половиной стороны
+        radii = radii.map((v, i) => {
+            const limit = (i === 0 || i === 3) ? w / 2 : w / 2; // упрощение
+            return Math.min(v, Math.min(w / 2, h / 2));
+        });
+        const [tl, tr, br, bl] = radii;
         this.beginPath();
-        this.moveTo(x + r, y);
-        this.arcTo(x + w, y, x + w, y + h, r);
-        this.arcTo(x + w, y + h, x, y + h, r);
-        this.arcTo(x, y + h, x, y, r);
-        this.arcTo(x, y, x + w, y, r);
+        this.moveTo(x + tl, y);
+        this.lineTo(x + w - tr, y);
+        this.quadraticCurveTo(x + w, y, x + w, y + tr);
+        this.lineTo(x + w, y + h - br);
+        this.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
+        this.lineTo(x + bl, y + h);
+        this.quadraticCurveTo(x, y + h, x, y + h - bl);
+        this.lineTo(x, y + tl);
+        this.quadraticCurveTo(x, y, x + tl, y);
         this.closePath();
         return this;
     };
@@ -456,6 +470,101 @@ function getPeriodStats(startMs, endMs) {
         entries: entriesCount
     };
 }
+
+// === 🕐 ПРОФИЛЬ НАСТРОЕНИЯ ПО ВРЕМЕНИ СУТОК ===
+// Возвращает { night, morning, day, evening } — средний score в каждом периоде.
+// night: 00:00–05:59, morning: 06:00–11:59, day: 12:00–17:59, evening: 18:00–23:59
+function getMoodByTimeOfDay() {
+    const buckets = { night: [], morning: [], day: [], evening: [] };
+    diaryEntries.forEach(e => {
+        const h = new Date(e.createdAt || e.date).getHours();
+        const score = getMoodScore(e.mood);
+        if (score === null) return;
+        if (h >= 0 && h < 6) buckets.night.push(score);
+        else if (h < 12) buckets.morning.push(score);
+        else if (h < 18) buckets.day.push(score);
+        else buckets.evening.push(score);
+    });
+    const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    return {
+        night:   avg(buckets.night),
+        morning: avg(buckets.morning),
+        day:     avg(buckets.day),
+        evening: avg(buckets.evening),
+    };
+}
+
+// === 🧠 ИНСАЙТЫ ПО ВРЕМЕНИ СУТОК ===
+// Возвращает массив инсайтов (может быть 0, 1 или 2 элемента):
+//   { type: 'habit',  period } — «чаще всего вы пишете вечером»
+//   { type: 'mood',   best, worst, diff } — «настроение выше вечером, ниже утром»
+// Если данных мало или разница незначима — соответствующий инсайт не добавляется.
+function getTimeOfDayInsights() {
+    const data = getMoodByTimeOfDay();
+
+    // Считаем количество записей в каждом периоде (не среднее, а count)
+    const counts = { night: 0, morning: 0, day: 0, evening: 0 };
+    diaryEntries.forEach(e => {
+        const score = getMoodScore(e.mood);
+        if (score === null) return;
+        let ts = Number(e.createdAt);
+        if (!ts) ts = new Date(e.date).getTime();
+        if (!ts) return;
+        const h = new Date(ts).getHours();
+        if (h >= 0 && h < 6) counts.night++;
+        else if (h < 12) counts.morning++;
+        else if (h < 18) counts.day++;
+        else counts.evening++;
+    });
+
+    const insights = [];
+    const PERIOD_LABEL = {
+        night:   'deep.timeNight',
+        morning: 'deep.timeMorning',
+        day:     'deep.timeDay',
+        evening: 'deep.timeEvening',
+    };
+
+    // --- Инсайт 1: привычка (когда пишете чаще всего) ---
+    const totalCount = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (totalCount >= 5) {
+        const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+        const [topPeriod, topCount] = top;
+        // Показываем, только если этот период доминирует (>40% записей)
+        if (topCount / totalCount >= 0.4) {
+            insights.push({
+                type: 'habit',
+                period: topPeriod,
+                labelKey: PERIOD_LABEL[topPeriod],
+                pct: Math.round((topCount / totalCount) * 100),
+            });
+        }
+    }
+
+    // --- Инсайт 2: настроение (где выше/ниже) ---
+    const keys = ['night', 'morning', 'day', 'evening'];
+    const valid = keys.filter(k => data[k] !== null);
+    if (valid.length >= 2) {
+        const sorted = valid.map(k => ({ k, v: data[k] })).sort((a, b) => b.v - a.v);
+        const best = sorted[0];
+        const worst = sorted[sorted.length - 1];
+        const diff = best.v - worst.v;
+        if (diff >= 1.0) {
+            insights.push({
+                type: 'mood',
+                best: best.k,
+                worst: worst.k,
+                bestLabelKey: PERIOD_LABEL[best.k],
+                worstLabelKey: PERIOD_LABEL[worst.k],
+                diff: diff.toFixed(1),
+                bestScore: best.v.toFixed(1),
+                worstScore: worst.v.toFixed(1),
+            });
+        }
+    }
+
+    return insights;
+}
 //---//
 
 function getDateKey(date) {
@@ -556,7 +665,7 @@ async function migrateEntriesTags() {
             needsSave = true;
         }
     });
-    if (needsSave) await saveAllToIndexedDB();
+    if (needsSave) await saveAllToIndexedDB(diaryEntries);
 }
 
 // === 🔐 PIN-КОД ===
@@ -850,6 +959,7 @@ async function saveQuickEntry() {
     closeQuickEntryModal();
     scheduleRender('list', 'calendar', 'chart', 'progress');
     showToast(I18N.t('toast.moodSaved'), 'success');
+    checkAchievements();
 }
 
 // Обработчики кнопок быстрой модалки
@@ -1171,6 +1281,7 @@ async function handleSaveEntry() {
 
     scheduleRender('list', 'calendar', 'chart', 'progress');
     return true;
+    checkAchievements();
 }
 
 function closeEntryForm() {
@@ -1228,7 +1339,7 @@ async function handleDeleteClick() {
 
 
 
-// === 📊 ГРАФИК НАСТРОЕНИЯ (без разрывов + градиентная заливка) ===
+// === 📊 ГРАФИК НАСТРОЕНИЯ (вариант C: от первой записи до max(последняя, сегодня)) ===
 function drawMoodChart() {
     const canvas = document.getElementById('mood-chart');
     if (!canvas) return;
@@ -1260,34 +1371,69 @@ function drawMoodChart() {
     const year = currentCalendarDate.getFullYear();
     const month = currentCalendarDate.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+
+    // === 🆕 Определяем диапазон оси X ===
+    // startDay — первая запись в месяце (или 1, если записей нет)
+    // endDay — max(последняя запись, сегодня) для текущего месяца; иначе конец месяца
+    let firstDayWithEntry = null;
+    let lastDayWithEntry = null;
+    getDayIndex().forEach((arr, key) => {
+        if (!key.startsWith(prefix)) return;
+        const day = +key.slice(8);
+        if (firstDayWithEntry === null || day < firstDayWithEntry) firstDayWithEntry = day;
+        if (lastDayWithEntry === null || day > lastDayWithEntry) lastDayWithEntry = day;
+    });
+
+    const today = new Date();
+    const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
+    const todayDay = isCurrentMonth ? today.getDate() : daysInMonth;
+
+    const hasAnyEntry = firstDayWithEntry !== null;
+    const startDay = hasAnyEntry ? firstDayWithEntry : 1;
+    // Если записей нет — весь месяц. Если есть — до max(последняя, сегодня), но не больше дней в месяце.
+    const endDay = hasAnyEntry
+        ? Math.min(daysInMonth, Math.max(lastDayWithEntry, todayDay))
+        : daysInMonth;
+
     const left = 34, right = 12, top = 16, bottom = 30;
     const plotW = width - left - right;
     const plotH = height - top - bottom;
 
     const MIN_SCORE = 1, MAX_SCORE = 10;
-    const xForDay = day => left + ((day - 1) / Math.max(1, daysInMonth - 1)) * plotW;
+    // xForDay: day от startDay до endDay → от left до (width - right)
+    const span = Math.max(1, endDay - startDay);
+    const xForDay = day => left + ((day - startDay) / span) * plotW;
     const yForScore = score => top + ((MAX_SCORE - score) / (MAX_SCORE - MIN_SCORE)) * plotH;
     const baseline = top + plotH;
 
-    // Сетка + эмодзи на оси Y
+    // === Сетка + эмодзи на оси Y ===
     [1, 4, 7, 10].forEach(score => {
         const y = yForScore(score);
         ctx.strokeStyle = grid; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - right, y); ctx.stroke();
         const img = moodImages[getEmojiByScore(score)];
         if (img) ctx.drawImage(img, 4, y - 8, 16, 16);
-        else { ctx.fillStyle = muted; ctx.font = '11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(String(score), 6, y); }
+        else {
+            ctx.fillStyle = muted; ctx.font = '11px sans-serif';
+            ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(score), 6, y);
+        }
     });
 
-    // Подписи дней
+    // === Подписи дней — от startDay до endDay ===
     ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = muted;
-    const step = plotW < 260 ? 7 : 5;
-    for (let day = 1; day <= daysInMonth; day += step) {
+    const totalDays = endDay - startDay + 1;
+    const step = totalDays > 20 ? 5 : totalDays > 10 ? 2 : 1;
+    for (let day = startDay; day <= endDay; day += step) {
         ctx.fillText(String(day), xForDay(day), height - bottom + 8);
     }
+    // Всегда подписываем последний день, если он не попал в шаг
+    if ((endDay - startDay) % step !== 0) {
+        ctx.fillText(String(endDay), xForDay(endDay), height - bottom + 8);
+    }
 
-    // Данные по дням (умный балл за день)
-    const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+    // === Данные по дням (умный балл за день) ===
     const days = {};
     getDayIndex().forEach((arr, key) => {
         if (key.startsWith(prefix)) days[+key.slice(8)] = arr;
@@ -1299,7 +1445,8 @@ function drawMoodChart() {
     const totalEntries = Object.values(days).reduce((s, arr) => s + arr.length, 0);
 
     if (data.length === 0) {
-        ctx.fillStyle = muted; ctx.font = '13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = muted; ctx.font = '13px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(I18N.t('chart.emptyMonth'), width / 2, top + plotH / 2);
         document.getElementById('chart-average').textContent = '—';
         document.getElementById('chart-summary').textContent = I18N.t('chart.summaryEmpty');
@@ -1363,8 +1510,10 @@ function drawMoodChart() {
 
     // === 4. ПОДПИСИ ===
     const average = data.reduce((s, p) => s + p.score, 0) / data.length;
-    document.getElementById('chart-average').innerHTML = I18N.t('chart.average', { v: average.toFixed(1) }) + ' ' + getMoodSvg(getEmojiByScore(average), 18);
-    document.getElementById('chart-summary').textContent = I18N.t('chart.summary', { entries: totalEntries, days: data.length });
+    document.getElementById('chart-average').innerHTML =
+        I18N.t('chart.average', { v: average.toFixed(1) }) + ' ' + getMoodSvg(getEmojiByScore(average), 18);
+    document.getElementById('chart-summary').textContent =
+        I18N.t('chart.summary', { entries: totalEntries, days: data.length });
 }
 
 // === 📋 СПИСОК ЗАПИСЕЙ ===
@@ -1393,11 +1542,26 @@ function renderEntries(force = false) {
     _listDirty = false;
 
     const list = document.getElementById('entries-list');
+    // Запоминаем текущий скролл, чтобы вернуть пользователя на место
+    const savedScroll = window.scrollY || document.documentElement.scrollTop || 0;
+    const wasAtTop = savedScroll < 50;
     list.innerHTML = '';
     _pageState = null;
 
     const hasAnyFilter = !!(activeTagFilter || activeDateFilter || activeMoodFilter || activeTriggerFilter || searchQuery);
     appMain.classList.toggle('search-active', hasAnyFilter);
+
+    // Хелпер восстановления скролла — вызываем в конце каждого пути выхода
+    const restoreScroll = () => {
+        if (wasAtTop) return;
+        requestAnimationFrame(() => {
+            if ('scrollBehavior' in document.documentElement.style) {
+                window.scrollTo({ top: savedScroll, behavior: 'instant' });
+            } else {
+                window.scrollTo(0, savedScroll);
+            }
+        });
+    };
 
     const clearTitle = escapeHtml(I18N.t('common.showAll'));
     let bannerHtml = '';
@@ -1430,6 +1594,7 @@ function renderEntries(force = false) {
         else if (searchQuery) msg = I18N.t('entries.emptySearch');
         empty.textContent = msg;
         list.appendChild(empty);
+        restoreScroll();
         return;
     }
 
@@ -1444,6 +1609,7 @@ function renderEntries(force = false) {
 
     _pageState = { groups, keys, keyIdx: 0, list };
     renderNextPage();
+    restoreScroll();
 }
 
 function buildEntryCard(entry) {
@@ -1535,7 +1701,7 @@ function renderNextPage() {
 async function saveAndRender() {
     touchEntries();
     try {
-        await saveAllToIndexedDB();
+        await saveAllToIndexedDB(diaryEntries);
     } catch (error) {
         console.error('Не удалось сохранить в IndexedDB:', error);
         showToast(I18N.t('toast.saveFailed'), 'error');
@@ -1550,10 +1716,19 @@ async function saveAndRender() {
 }
 
 async function loadEntries() {
-    const migrated = await migrateFromLocalStorage();
-    if (migrated) {
-        showToast(I18N.t('toast.migrated'), 'success');
+    // IndexedDB может быть недоступна (приватный режим Safari и т.п.)
+    try {
+        await initDB();
+    } catch (err) {
+        console.error('IndexedDB недоступна:', err);
+        showToast(I18N.t('storage.error'), 'error');
+        diaryEntries = [];
+        renderEntries();
+        return;
     }
+
+    const migrated = await migrateFromLocalStorage();
+    if (migrated) showToast(I18N.t('toast.migrated'), 'success');
 
     try {
         diaryEntries = await dbGetAll();
@@ -1838,6 +2013,44 @@ if (searchBtn) {
     };
 }
 
+// === ⬆️ КНОПКА "НАВЕРХ" (только для списка записей) ===
+(function initScrollToTop() {
+    const btn = document.getElementById('scroll-to-top-btn');
+    if (!btn) return;
+
+    let ticking = false;
+    const SHOW_THRESHOLD = 300; // px — после какого скролла показывать
+
+    function updateVisibility() {
+        const y = window.scrollY || document.documentElement.scrollTop || 0;
+        // Показываем только если:
+        // 1) проскроллили достаточно
+        // 2) открыт именно список записей (не статистика/календарь/модалки)
+        const statsOpen = !document.getElementById('stats-modal').classList.contains('hidden');
+        const calendarOpen = !document.getElementById('calendar-modal').classList.contains('hidden');
+        const entryOpen = !document.getElementById('entry-modal').classList.contains('hidden');
+        const anyFullscreen = statsOpen || calendarOpen || entryOpen;
+
+        btn.classList.toggle('hidden', y < SHOW_THRESHOLD || anyFullscreen);
+        ticking = false;
+    }
+
+    window.addEventListener('scroll', () => {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(updateVisibility);
+    }, { passive: true });
+
+    btn.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    // Обновить при закрытии модалок
+    document.getElementById('stats-modal')?.addEventListener('transitionend', updateVisibility);
+    document.getElementById('calendar-modal')?.addEventListener('transitionend', updateVisibility);
+    document.getElementById('entry-modal')?.addEventListener('transitionend', updateVisibility);
+})();
+
 if (closeSearchBtn) {
     closeSearchBtn.onclick = () => {
         const header = document.querySelector('.top-header');
@@ -1944,10 +2157,16 @@ function applyTheme(themeName) {
         btn.classList.toggle('selected', btn.getAttribute('data-theme') === themeName);
     });
     localStorage.setItem('my_web_diary_theme_v1', themeName);
+    // Отслеживаем смену темы пользователем (для достижения «Разноцветная жизнь»)
     const prevTheme = localStorage.getItem('my_web_diary_theme_prev_v1');
-    if (prevTheme === null || prevTheme !== themeName) localStorage.setItem('ds_theme_changed_v1', '1');
-    localStorage.setItem('my_web_diary_theme_prev_v1', themeName);
-    syncThemeColor();
+
+// Флаг ставим ТОЛЬКО если тема уже была сохранена раньше и она отличается от новой.
+// На первом запуске prevTheme === null — не считаем это «сменой темы».
+if (prevTheme !== null && prevTheme !== themeName) {
+    localStorage.setItem('ds_theme_changed_v1', '1');
+}
+localStorage.setItem('my_web_diary_theme_prev_v1', themeName);
+syncThemeColor();
     
     // Перерисовываем статистику, если она открыта
     const statsModal = document.getElementById('stats-modal');
@@ -1970,7 +2189,7 @@ function applyTheme(themeName) {
 }
 
 function loadTheme() {
-    const savedTheme = localStorage.getItem('my_web_diary_theme_v1') || 'light';
+    const savedTheme = localStorage.getItem('my_web_diary_theme_v1') || 'dark';
     applyTheme(savedTheme);
 }
 
@@ -2340,7 +2559,6 @@ function refreshStatsScroll() {
     requestAnimationFrame(() => {
         const activeBody = document.querySelector('#stats-modal .stats-body:not(.hidden)');
         if (!activeBody) return;
-        activeBody.scrollTop = 0;               // сбрасываем старую позицию
         // Принудительный пересчёт области прокрутки (iOS-нюд)
         activeBody.style.overflow = 'hidden';
         void activeBody.offsetHeight;           // форсируем reflow
@@ -2470,10 +2688,16 @@ function setStatsMode(mode, render = true) {
     document.getElementById('stats-deep-body').classList.toggle('hidden', !isDeep);
     if (!render) return;
     if (isDeep) {
-        requestAnimationFrame(() => { renderDeepStats(); refreshStatsScroll(); });
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            renderDeepStats();
+            refreshStatsScroll();
+        }));
     } else {
         document.getElementById('stats-chart-section').classList.remove('hidden');
-        requestAnimationFrame(() => { refreshStatsChart(); refreshStatsScroll(); });
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            refreshStatsChart();
+            refreshStatsScroll();
+        }));
     }
 }
 document.getElementById('stats-mode-normal').onclick = () => { if (currentStatsMode !== 'normal') setStatsMode('normal'); };
@@ -2721,7 +2945,124 @@ function renderDeepStats() {
         if (triggerListEl) triggerListEl.innerHTML = '';
     }
 
-    if (!document.getElementById('stats-deep-body').classList.contains('hidden')) drawWeekdayChart();
+    if (!document.getElementById('stats-deep-body').classList.contains('hidden')) {
+        drawWeekdayChart();
+        renderTimeOfDayChart();
+    }
+}
+
+// === 🕐 РЕНДЕР БЛОКА «НАСТРОЕНИЕ ПО ВРЕМЕНИ СУТОК» ===
+// Вызывается из renderDeepStats(). Показывает 4 столбика: ночь / утро / день / вечер
+function renderTimeOfDayChart() {
+    const container = document.getElementById('time-of-day-chart');
+    if (!container) return;
+
+    const data = getMoodByTimeOfDay();
+    const buckets = [
+        { key: 'night',   label: 'deep.timeNight',   icon: '🌙' },
+        { key: 'morning', label: 'deep.timeMorning', icon: '🌅' },
+        { key: 'day',     label: 'deep.timeDay',     icon: '☀️' },
+        { key: 'evening', label: 'deep.timeEvening', icon: '🌆' },
+    ];
+
+    // Если данных нет совсем — заглушка
+    const hasAny = buckets.some(b => data[b.key] !== null);
+    if (!hasAny) {
+        container.innerHTML = `<p class="time-of-day-empty">${I18N.t('deep.timeOfDayEmpty')}</p>`;
+        return;
+    }
+
+    // Максимум для шкалы — 10 (максимальный score)
+    const MAX = 10;
+
+    container.innerHTML = buckets.map(b => {
+        const score = data[b.key];
+        const pct = score === null ? 0 : Math.round((score / MAX) * 100);
+        const emoji = score === null ? '—' : getMoodSvg(getEmojiByScore(score), 24);
+        const scoreText = score === null ? '—' : score.toFixed(1);
+        const levelClass = score === null
+            ? 'tod-level-empty'
+            : score <= 2 ? 'tod-level-1'
+            : score <= 4 ? 'tod-level-2'
+            : score <= 6 ? 'tod-level-3'
+            : score <= 8 ? 'tod-level-4'
+            : 'tod-level-5';
+
+        return `
+            <div class="tod-col ${levelClass}">
+                <div class="tod-bar-wrap">
+                    <div class="tod-bar" style="height: ${pct}%;"></div>
+                </div>
+                <div class="tod-emoji">${emoji}</div>
+                <div class="tod-score">${scoreText}</div>
+                <div class="tod-label">
+                    <span class="tod-icon">${b.icon}</span>
+                    <span>${I18N.t(b.label)}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+        // Удаляем старые инсайты (если были), чтобы не дублировались
+    const section = container.parentElement;
+    if (section) {
+        section.querySelectorAll('.time-of-day-insight').forEach(el => el.remove());
+    }
+
+    // Получаем массив инсайтов
+    const insights = getTimeOfDayInsights();
+
+    if (insights.length === 0) {
+        // Нейтральный инсайт: данных мало или нет закономерности
+        const neutral = document.createElement('p');
+        neutral.className = 'time-of-day-insight is-neutral';
+        neutral.innerHTML = I18N.t('deep.timeInsightNeutral');
+        container.after(neutral);
+        return;
+    }
+
+    insights.forEach(insight => {
+        const el = document.createElement('p');
+        el.className = 'time-of-day-insight';
+
+        if (insight.type === 'habit') {
+            el.innerHTML = I18N.t('deep.timeInsightHabit', {
+                period: I18N.t(insight.labelKey),
+                pct: insight.pct,
+            });
+        } else if (insight.type === 'mood') {
+            el.innerHTML = I18N.t('deep.timeInsightMood', {
+                best: I18N.t(insight.bestLabelKey),
+                worst: I18N.t(insight.worstLabelKey),
+                diff: insight.diff,
+                bestScore: insight.bestScore,
+                worstScore: insight.worstScore,
+            });
+        }
+        container.after(el);
+    });
+}
+
+// === 🧠 ТЕКСТОВЫЙ ИНСАЙТ ПО ВРЕМЕНИ СУТОК ===
+function getTimeOfDayInsight() {
+    const data = getMoodByTimeOfDay();
+    const keys = ['night', 'morning', 'day', 'evening'];
+    const valid = keys.filter(k => data[k] !== null);
+    if (valid.length < 2) return null;
+
+    // Находим лучший и худший периоды
+    const sorted = valid.map(k => ({ k, v: data[k] })).sort((a, b) => b.v - a.v);
+    const best = sorted[0];
+    const worst = sorted[sorted.length - 1];
+
+    if (best.v - worst.v < 1.0) return null; // разница меньше 1 балла — незначимо
+
+    return {
+        best: best.k,
+        worst: worst.k,
+        diff: (best.v - worst.v).toFixed(1),
+        bestLabelKey: `deep.time${best.k[0].toUpperCase()}${best.k.slice(1)}`,
+        worstLabelKey: `deep.time${worst.k[0].toUpperCase()}${worst.k.slice(1)}`,
+    };
 }
 
 
@@ -3367,37 +3708,69 @@ document.getElementById('entry-title').addEventListener('click', () => {
 let currentEmojiPackId = 'standard';
 let activeToolbarPanel = null;
 
+// === 🧰 КАРТА: субпанель → id кнопки тулбара ===
+const TOOLBAR_PANEL_BUTTON_MAP = {
+    'emoji-panel':     'toolbar-emoji-btn',
+    'text-panel':      'toolbar-text-btn',
+    'triggers-panel':  'toolbar-triggers-btn',
+    'list-panel':      'toolbar-list-btn',
+    'table-panel':     'toolbar-table-btn',
+    'bg-panel':        'toolbar-bg-btn',
+    'templates-panel': 'toolbar-templates-btn', // если когда-нибудь станет субпанелью
+};
+
 function openToolbarPanel(panelId) {
     const panel = document.getElementById('toolbar-panel');
-    
+    if (!panel) return;
+
     // Скрываем все подпанели
     document.querySelectorAll('.toolbar-subpanel').forEach(p => p.classList.add('hidden'));
-    
+
     // Показываем нужную
     const targetPanel = document.getElementById(panelId);
-    if (targetPanel) {
-        targetPanel.classList.remove('hidden');
-        panel.classList.remove('hidden');
-        activeToolbarPanel = panelId;
-        
-        // Подсвечиваем активную кнопку тулбара
+    if (!targetPanel) {
+        panel.classList.add('hidden');
+        activeToolbarPanel = null;
         document.querySelectorAll('.toolbar-btn').forEach(btn => btn.classList.remove('active'));
-        const activeBtn = document.querySelector(`[onclick*="${panelId}"], #toolbar-${panelId.replace('-panel', '')}-btn`);
+        return;
+    }
+
+    targetPanel.classList.remove('hidden');
+    panel.classList.remove('hidden');
+    activeToolbarPanel = panelId;
+
+    // Подсветка активной кнопки — через явную карту (надёжнее, чем onclick/selector)
+    document.querySelectorAll('.toolbar-btn').forEach(btn => btn.classList.remove('active'));
+    const btnId = TOOLBAR_PANEL_BUTTON_MAP[panelId];
+    if (btnId) {
+        const activeBtn = document.getElementById(btnId);
         if (activeBtn) activeBtn.classList.add('active');
-        
-        // Если это панель эмодзи — рендерим содержимое
-        if (panelId === 'emoji-panel') {
-            renderEmojiPacks();
-            renderEmojiGrid(currentEmojiPackId);
-        }
-        if (panelId === 'triggers-panel') {
-            renderTriggers();
-        }
-        if (panelId === 'bg-panel') {
-            renderBgOptions();
-        }
+    }
+
+    // Рендер содержимого
+    if (panelId === 'emoji-panel') {
+        renderEmojiPacks();
+        renderEmojiGrid(currentEmojiPackId);
+    }
+    if (panelId === 'triggers-panel') {
+        renderTriggers();
+    }
+    if (panelId === 'bg-panel') {
+        renderBgOptions();
     }
 }
+
+function closeToolbarPanel() {
+    document.querySelectorAll('.toolbar-subpanel').forEach(p => p.classList.add('hidden'));
+    document.querySelectorAll('.toolbar-btn').forEach(btn => btn.classList.remove('active'));
+    const panel = document.getElementById('toolbar-panel');
+    if (panel) panel.classList.add('hidden');
+    activeToolbarPanel = null;
+}
+
+// Глобально — для onclick="closeToolbarPanel()" в HTML
+window.closeToolbarPanel = closeToolbarPanel;
+window.openToolbarPanel = openToolbarPanel;
 
 function closeToolbarPanel() {
     const panel = document.getElementById('toolbar-panel');
@@ -4324,13 +4697,15 @@ function openTemplatesModal() {
     document.getElementById('templates-modal').classList.remove('hidden');
 }
 
+// В closeTemplatesModal()
 function closeTemplatesModal() {
     document.getElementById('templates-modal').classList.add('hidden');
+    document.getElementById('toolbar-templates-btn')?.classList.remove('active');
 }
 
 
 
-document.getElementById('toolbar-templates-btn').onclick = openTemplatesModal;
+
 document.getElementById('close-templates-modal').onclick = closeTemplatesModal;
 document.querySelector('#templates-modal .modal-backdrop').onclick = closeTemplatesModal;
 
@@ -4468,31 +4843,20 @@ document.addEventListener('touchstart', (e) => {
     }
 }, { passive: true });
 
-// === АВТООТКРЫТИЕ ПАНЕЛИ ШРИФТА ПРИ ВЫДЕЛЕНИИ ===
-document.addEventListener('selectionchange', () => {
-    const selection = window.getSelection();
-    const editor = document.getElementById('entry-text');
-    const modal = document.getElementById('entry-modal');
 
-    // Проверяем, что модалка открыта и мы в режиме редактирования
-    if (!modal || modal.classList.contains('hidden') || !isEditing) return;
 
-    // Проверяем, что есть непустое выделение ВНУТРИ редактора
-    const hasSelection = selection.rangeCount > 0 && 
-                         !selection.isCollapsed && 
-                         selection.toString().trim().length > 0 &&
-                         editor.contains(selection.anchorNode);
+// Шаблоны: активный класс вручную, т.к. открывается модалка, а не субпанель
+document.getElementById('toolbar-templates-btn').onclick = () => {
+    document.querySelectorAll('.toolbar-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('toolbar-templates-btn').classList.add('active');
+    openTemplatesModal();
+};
 
-    if (hasSelection) {
-        // Если панель еще не открыта — открываем
-        if (activeToolbarPanel !== 'text-panel') {
-            openToolbarPanel('text-panel');
-        }
-    }
-});
-
+// Триггеры: то же
 document.getElementById('toolbar-triggers-btn').onclick = () => {
-    openTriggersModal('edit');
+    document.querySelectorAll('.toolbar-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('toolbar-triggers-btn').classList.add('active');
+    openTriggersModal();
 };
 
 
@@ -5575,7 +5939,7 @@ function updateProgressCard() {
     progressText.textContent = I18N.t('progress.streak', { count: I18N.plural(streak, 'unit.day') });
     progressFill.style.width = `${Math.min((streak / 7) * 100, 100)}%`;
     renderWidgetPreviews();
-    checkAchievements();
+    
 }
 
 bindClick('sidebar-favorites-btn', applyFavoriteFilter);
@@ -5671,6 +6035,7 @@ function startTriggersFlow(mood) {
     pendingNewMood = mood;
     openTriggersModal('new');
 }
+
 function openTriggersModal(mode) {
     triggersModalMode = mode;
     triggersSelection = mode === 'edit' ? [...tempTriggers] : [];
@@ -5678,13 +6043,19 @@ function openTriggersModal(mode) {
     document.getElementById('triggers-modal').classList.remove('hidden');
     document.body.classList.add('modal-lock');
     document.getElementById('bottomNav').classList.add('nav-hidden');
+    // Подсветить кнопку тулбара (если модалка открыта из редактора)
+    document.getElementById('toolbar-triggers-btn')?.classList.add('active');
+    syncTriggersNav();
 }
+
+// === ❌ ЗАКРЫТИЕ МОДАЛКИ ТРИГГЕРОВ ===
 function closeTriggersModal() {
-    const modal = document.getElementById('triggers-modal');
-    if (modal) modal.classList.add('hidden');
+    document.getElementById('triggers-modal').classList.add('hidden');
+    document.getElementById('toolbar-triggers-btn')?.classList.remove('active');
     document.body.classList.remove('modal-lock');
     syncTriggersNav();
 }
+
 function syncTriggersNav() {
     const nav = document.getElementById('bottomNav');
     if (!nav) return;
@@ -5761,6 +6132,14 @@ tgContainer.addEventListener('click', (e) => {
     }
 });
 
+// === ❌ ЗАКРЫТИЕ МОДАЛКИ ТРИГГЕРОВ ===
+function closeTriggersModal() {
+    document.getElementById('triggers-modal').classList.add('hidden');
+    document.getElementById('toolbar-triggers-btn')?.classList.remove('active');
+    document.body.classList.remove('modal-lock');
+    // Возвращаем нижний таб-бар, если другие модалки закрыты
+    syncTriggersNav();
+}
 // Галочка: работает даже без выбранных триггеров
 document.getElementById('triggers-save-btn').onclick = () => {
     if (triggersModalMode === 'new') {
@@ -5816,7 +6195,7 @@ async function deleteTriggerById(id) {
     });
     renderTriggersGroups();
     if (touched) {
-        try { await saveAllToIndexedDB(); }
+        try { await saveAllToIndexedDB(diaryEntries); }
         catch (err) { console.error(err); showToast(I18N.t('trig.saveFailed'), 'error'); }
         scheduleRender('list', 'calendar', 'progress');
     }
@@ -6174,38 +6553,205 @@ function virtualizeEntriesList() {
 
 // === 🏅 ДОСТИЖЕНИЯ ===
 const ACH_KEY = 'ds_achievements_v1';
+
+// === 🏅 ДОСТИЖЕНИЯ ===
+// cur(stats) — текущий прогресс, target — цель.
+// hidden: true — показывается как «Скрытое достижение» до разблокировки.
 const ACHIEVEMENTS = [
-    { id: 'newbie',       cur: s => s.totalEntries, target: 1 },
-    { id: 'apprentice',   cur: s => s.totalDays,    target: 7 },
-    { id: 'master',       cur: s => s.totalDays,    target: 30 },
-    { id: 'eternal',      cur: s => s.totalDays,    target: 360 },
-    { id: 'tireless',     cur: s => s.bestStreak,   target: 30 },
-    { id: 'nights',       cur: s => s.totalDays,    target: 1001 },
-    { id: 'multifaceted', cur: s => s.moods,        target: 6 },
-    { id: 'rich',         cur: s => s.moods,        target: 10 },
-    { id: 'colorful',     cur: s => s.themeChanged ? 1 : 0, target: 1 }
+    // --- Базовые ---
+    { id: 'newbie',      target: 1,    cur: s => s.totalEntries, hidden: false },
+    { id: 'apprentice',  target: 7,    cur: s => s.totalDays, hidden: false },
+    { id: 'master',      target: 30,   cur: s => s.totalDays, hidden: false },
+    { id: 'eternal',     target: 365,  cur: s => s.totalDays, hidden: false }, // бывш. «Вечный» → «Год в моменте»
+    { id: 'tireless',    target: 30,   cur: s => s.bestStreak, hidden: false },
+    { id: 'nights',      target: 1001, cur: s => s.totalDays, hidden: false },
+    { id: 'multifaceted',target: 6,    cur: s => s.moodsUsed, hidden: false },
+    { id: 'rich',        target: 10,   cur: s => s.moodsUsed, hidden: false },
+    { id: 'colorful',    target: 1,    cur: s => s.themeChanged, hidden: false },
+
+    // --- Новые: серии ---
+    { id: 'stability',   target: 3,    cur: s => s.bestStreak, hidden: false }, // «Стабильность»
+    { id: 'iron',        target: 60,   cur: s => s.bestStreak, hidden: false }, // «Железная дисциплина»
+
+    // --- Возвращение ---
+    { id: 'prodigal',    target: 1,    cur: s => s.returnedAfterGap, hidden: false },
+
+    // --- Спектр за день/неделю ---
+    { id: 'fullSpectrum',target: 1,    cur: s => s.fiveMoodsInDay, hidden: false },
+    { id: 'kaleidoscope',target: 1,    cur: s => s.tenMoodsInWeek, hidden: false },
+
+    // --- Глубокий колодец (5 дней подряд score 1–4) ---
+    { id: 'deepWell',    target: 1,    cur: s => s.badStreakFive, hidden: false },
+
+    // --- Скрытые ---
+    { id: 'owl',         target: 10,   cur: s => s.lateNightEntries, hidden: true },  // «Сова»
+    { id: 'nightGuard',  target: 1,    cur: s => s.afterMidnight, hidden: true },     // «Ночной страж»
+    { id: 'earlyBird',   target: 1,    cur: s => s.earlyMorning, hidden: true },      // «Ранняя пташка»
+
+    // --- Солнечная полоса (7 дней подряд score 7–10) ---
+    { id: 'sunStreak',   target: 1,    cur: s => s.goodStreakSeven, hidden: false },
+
+    // --- Длина текста ---
+    { id: 'chronicler',  target: 1,    cur: s => s.longNote500, hidden: false },      // «Летописец» 500+
+    { id: 'philosopher', target: 10,   cur: s => s.longNotes100, hidden: false },     // «Философ» 10 дней 100+
+
+    // --- Теги ---
+    { id: 'tagMaster',   target: 10,   cur: s => s.entriesWithTags, hidden: false },
+
+    // --- Архивариус (просмотр записи месячной давности) ---
+    { id: 'archivist',   target: 1,    cur: s => s.viewedOldEntry, hidden: false },
+
+    // --- Легенда ---
+    { id: 'legend',      target: 2000, cur: s => s.totalEntries, hidden: false },
+
+    // --- Коллекционер (все остальные) ---
+    { id: 'collector',   target: 1,    cur: s => s.allOthersUnlocked, hidden: false },
 ];
 
+// === 🧮 СТАТИСТИКА ДЛЯ ДОСТИЖЕНИЙ ===
 function computeAchievementStats() {
-    const days = new Set(), moods = new Set();
-    diaryEntries.forEach(e => {
-        days.add(getDateKey(e.date));
-        if (e.mood) moods.add(e.mood);
+    const entries = diaryEntries;
+    const totalEntries = entries.length;
+
+    // Дни с записями
+    const dayKeys = new Set(entries.map(e => getDateKey(e.date)));
+    const totalDays = dayKeys.size;
+
+    // Лучший стрик (подряд идущие дни)
+    const sortedDays = [...dayKeys].sort();
+    let bestStreak = 0, curStreak = 0, prevDayMs = null;
+    for (const key of sortedDays) {
+        const ms = new Date(key + 'T12:00:00').getTime();
+        if (prevDayMs !== null && ms - prevDayMs === 86400000) curStreak++;
+        else curStreak = 1;
+        if (curStreak > bestStreak) bestStreak = curStreak;
+        prevDayMs = ms;
+    }
+
+    // Использованные настроения
+    const moods = new Set(entries.map(e => e.mood).filter(Boolean));
+    const moodsUsed = moods.size;
+
+    // Тема
+    const themeChanged = localStorage.getItem('ds_theme_changed_v1') === '1';
+
+    // --- Возвращение после пропуска ≥7 дней ---
+    let returnedAfterGap = 0;
+    if (sortedDays.length >= 2) {
+        for (let i = 1; i < sortedDays.length; i++) {
+            const a = new Date(sortedDays[i - 1] + 'T12:00:00').getTime();
+            const b = new Date(sortedDays[i] + 'T12:00:00').getTime();
+            if (b - a >= 7 * 86400000) { returnedAfterGap = 1; break; }
+        }
+    }
+
+    // --- 5 разных настроений за 1 день ---
+    let fiveMoodsInDay = 0;
+    getDayIndex().forEach((arr) => {
+        const dayMoods = new Set(arr.map(e => e.mood).filter(Boolean));
+        if (dayMoods.size >= 5) fiveMoodsInDay = 1;
     });
-    const sortedDays = [...days].sort();
-    let best = 0, cur = 0, prevTs = 0;
-    sortedDays.forEach(k => {
-        const ts = new Date(k + 'T12:00:00').getTime();
-        cur = (prevTs && Math.round((ts - prevTs) / 86400000) === 1) ? cur + 1 : 1;
-        if (cur > best) best = cur;
-        prevTs = ts;
+
+    // --- 10 разных настроений за неделю (7 дней) ---
+    let tenMoodsInWeek = 0;
+    {
+        const dayList = [...sortedDays];
+        for (let i = 0; i + 6 < dayList.length; i++) {
+            const start = new Date(dayList[i] + 'T12:00:00').getTime();
+            const end = new Date(dayList[i + 6] + 'T12:00:00').getTime();
+            if (end - start > 6 * 86400000 + 1000) continue; // не ровно 7 дней
+            const weekMoods = new Set();
+            for (let j = i; j <= i + 6; j++) {
+                (getDayIndex().get(dayList[j]) || []).forEach(e => e.mood && weekMoods.add(e.mood));
+            }
+            if (weekMoods.size >= 10) { tenMoodsInWeek = 1; break; }
+        }
+    }
+
+    // --- 5 дней подряд с плохим настроением (score 1–4) ---
+    let badStreakFive = 0;
+    {
+        let run = 0, prevMs = null;
+        for (const key of sortedDays) {
+            const ms = new Date(key + 'T12:00:00').getTime();
+            const dayScore = calculateSmartDayScore(getDayIndex().get(key) || []);
+            const isBad = dayScore !== null && dayScore <= 4;
+            if (isBad) {
+                if (prevMs !== null && ms - prevMs === 86400000) run++;
+                else run = 1;
+                if (run >= 5) { badStreakFive = 1; break; }
+            } else {
+                run = 0;
+            }
+            prevMs = ms;
+        }
+    }
+
+    // --- 7 дней подряд с хорошим настроением (score 7–10) ---
+    let goodStreakSeven = 0;
+    {
+        let run = 0, prevMs = null;
+        for (const key of sortedDays) {
+            const ms = new Date(key + 'T12:00:00').getTime();
+            const dayScore = calculateSmartDayScore(getDayIndex().get(key) || []);
+            const isGood = dayScore !== null && dayScore >= 7;
+            if (isGood) {
+                if (prevMs !== null && ms - prevMs === 86400000) run++;
+                else run = 1;
+                if (run >= 7) { goodStreakSeven = 1; break; }
+            } else {
+                run = 0;
+            }
+            prevMs = ms;
+        }
+    }
+
+    // --- Время суток ---
+    let lateNightEntries = 0;   // 10 записей после 23:00
+    let afterMidnight = 0;      // запись 00:00–04:00
+    let earlyMorning = 0;       // запись 05:00–08:00
+    entries.forEach(e => {
+        const d = new Date(e.createdAt || e.date);
+        const h = d.getHours();
+        if (h >= 23) lateNightEntries++;
+        if (h >= 0 && h <= 4) afterMidnight = 1;
+        if (h >= 5 && h <= 8) earlyMorning = 1;
     });
+
+    // --- Длина текста ---
+    let longNote500 = 0;
+    let longNotes100 = 0;
+    entries.forEach(e => {
+        const len = (e.wordCount && e.wordCount > 0)
+            ? getPlainTextFromHTML(e.content || '').length
+            : getPlainTextFromHTML(e.content || '').length;
+        if (len >= 500) longNote500 = 1;
+        if (len >= 100) longNotes100++;
+    });
+
+    // --- Теги ---
+    const entriesWithTags = entries.filter(e => Array.isArray(e.tags) && e.tags.length > 0).length;
+
+    // --- Архивариус (просмотр записи старше 30 дней) ---
+    const viewedOldEntry = localStorage.getItem('ds_viewed_old_entry_v1') === '1' ? 1 : 0;
+
+    // --- Коллекционер: все остальные разблокированы ---
+    const unlockedMap = (() => {
+        try { return JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
+        catch { return {}; }
+    })();
+    const allOthersUnlocked = ACHIEVEMENTS.every(a =>
+        a.id === 'collector' || !!unlockedMap[a.id]
+    ) ? 1 : 0;
+
     return {
-        totalEntries: diaryEntries.length,
-        totalDays: days.size,
-        bestStreak: best,
-        moods: moods.size,
-        themeChanged: localStorage.getItem('ds_theme_changed_v1') === '1'
+        totalEntries, totalDays, bestStreak, moodsUsed, themeChanged,
+        returnedAfterGap, fiveMoodsInDay, tenMoodsInWeek,
+        badStreakFive, goodStreakSeven,
+        lateNightEntries, afterMidnight, earlyMorning,
+        longNote500, longNotes100, entriesWithTags,
+        viewedOldEntry, allOthersUnlocked,
+        moods // оставим для совместимости
     };
 }
 
@@ -6213,26 +6759,53 @@ function getUnlockedAchievements() {
     try { return JSON.parse(localStorage.getItem(ACH_KEY)) || {}; } catch { return {}; }
 }
 
+// === 🏅 ПРОВЕРКА ДОСТИЖЕНИЙ ===
 function checkAchievements() {
-    // если иконки ещё не инициализированы — пропускаем, будет вызвано позже
-    if (typeof ACHIEVEMENTS === 'undefined') return;
-
-    const unlocked = getUnlockedAchievements();
     const stats = computeAchievementStats();
+    let unlocked;
+    try { unlocked = JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
+    catch { unlocked = {}; }
+
     let changed = false;
-    ACHIEVEMENTS.forEach(a => {
-        if (unlocked[a.id]) return;
-        if (a.cur(stats) >= a.target) {
-            unlocked[a.id] = Date.now();
-            changed = true;
-            showAchievementToast(a.id);
-        }
+
+    ACHIEVEMENTS.forEach(ach => {
+        const cur = ach.cur(stats);
+        if (cur < ach.target || unlocked[ach.id]) return;
+
+        // Разблокировано ВПЕРВЫЕ в этом проходе
+        unlocked[ach.id] = Date.now();
+        changed = true;
+
+        // Скрытое ли это достижение (до разблокировки оно было скрытым)?
+        const wasHidden = !!ach.hidden;
+
+        const name = I18N.t(`ach.${ach.id}.name`);
+        const toastKey = wasHidden ? 'ach.unlockedToastHidden' : 'ach.unlockedToast';
+
+        showAchievementToast(I18N.t(toastKey, { name }));
     });
+
     if (changed) {
-        localStorage.setItem(ACH_KEY, JSON.stringify(unlocked));
-        const modal = document.getElementById('achievements-modal');
-        if (modal && !modal.classList.contains('hidden')) renderAchievements();
+        localStorage.setItem('ds_achievements_v1', JSON.stringify(unlocked));
+        // Пересчитываем collector после разблокировки остальных
+        checkCollectorAfterUnlock();
     }
+}
+
+// === 🏆 Коллекционер: разблокируется, когда все остальные уже открыты ===
+function checkCollectorAfterUnlock() {
+    let unlocked;
+    try { unlocked = JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
+    catch { return; }
+    if (unlocked.collector) return;
+
+    const others = ACHIEVEMENTS.filter(a => a.id !== 'collector');
+    const allDone = others.every(a => !!unlocked[a.id]);
+    if (!allDone) return;
+
+    unlocked.collector = Date.now();
+    localStorage.setItem('ds_achievements_v1', JSON.stringify(unlocked));
+    showAchievementToast(I18N.t('ach.unlockedToast', { name: I18N.t('ach.collector.name') }));
 }
 
 // === 🏅 ТОСТ ДОСТИЖЕНИЯ: очередь, чтобы при массовой разблокировке тосты не наслаивались ===
@@ -6283,38 +6856,65 @@ function nextAchievementToast() {
 function renderAchievements() {
     const grid = document.getElementById('achievements-grid');
     if (!grid) return;
-    const unlocked = getUnlockedAchievements();
+
+    // Считаем ОДИН раз на весь рендер
     const stats = computeAchievementStats();
-    grid.innerHTML = ACHIEVEMENTS.map(a => {
-        const done = !!unlocked[a.id];
-        const cur = Math.min(a.cur(stats), a.target);
-        return `<button type="button" class="ach-card${done ? ' unlocked' : ''}" data-ach="${a.id}">
-            <span class="ach-icon">${ACHIEVEMENT_ICONS[a.id] || ''}</span>
-            <span class="ach-name">${I18N.t('ach.' + a.id + '.name')}</span>
-            <span class="ach-progress">${done ? '✓' : cur + ' / ' + a.target}</span>
-        </button>`;
+
+    // Читаем unlocked ОДИН раз
+    let unlockedMap;
+    try { unlockedMap = JSON.parse(localStorage.getItem('ds_achievements_v1') || '{}'); }
+    catch { unlockedMap = {}; }
+
+    grid.innerHTML = ACHIEVEMENTS.map(ach => {
+        const isUnlocked = !!unlockedMap[ach.id];
+        const isHidden = ach.hidden && !isUnlocked;
+        const cur = Math.min(ach.cur(stats), ach.target);
+
+        const name = isHidden ? I18N.t('ach.hiddenName') : I18N.t(`ach.${ach.id}.name`);
+        const progress = isUnlocked ? '✓' : `${cur}/${ach.target}`;
+
+        return `
+            <button type="button" class="ach-card ${isUnlocked ? 'unlocked' : ''} ${isHidden ? 'is-hidden' : ''}" data-ach="${ach.id}">
+                <span class="ach-icon">${getAchievementIconHtml(ach.id, 32)}</span>
+                <span class="ach-name">${name}</span>
+                <span class="ach-progress">${progress}</span>
+            </button>
+        `;
     }).join('');
-    const count = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
+
+    const count = ACHIEVEMENTS.filter(a => unlockedMap[a.id]).length;
     const counter = document.getElementById('achievements-counter');
     if (counter) counter.textContent = I18N.t('ach.counter', { a: count, b: ACHIEVEMENTS.length });
 }
 
 let _achDetailId = null;
 function openAchievementDetail(id) {
-    const a = ACHIEVEMENTS.find(x => x.id === id);
-    if (!a) return;
-    _achDetailId = id;
-    const done = !!getUnlockedAchievements()[id];
+    const ach = ACHIEVEMENTS.find(a => a.id === id);
+    if (!ach) return;
+
+    const unlocked = isAchievementUnlocked(id);
     const stats = computeAchievementStats();
-    const iconBox = document.getElementById('achievement-detail-icon');
-    iconBox.innerHTML = ACHIEVEMENT_ICONS[id] || '';
-    iconBox.classList.toggle('unlocked', done);
-    document.getElementById('achievement-detail-name').textContent = I18N.t('ach.' + id + '.name');
-    document.getElementById('achievement-detail-text').textContent = done
-        ? I18N.t('ach.congrats')
-        : `${I18N.t('ach.' + id + '.desc')} — ${Math.min(a.cur(stats), a.target)} / ${a.target}`;
-    document.getElementById('achievement-detail-modal').classList.remove('hidden');
+    const current = Math.min(ach.cur(stats), ach.target);
+
+    const iconEl = document.getElementById('achievement-detail-icon');
+    const nameEl = document.getElementById('achievement-detail-name');
+    const textEl = document.getElementById('achievement-detail-text');
+
+    iconEl.innerHTML = getAchievementIconHtml(id, 48) || '';
+    iconEl.classList.toggle('locked', !unlocked);
+    nameEl.textContent = I18N.t(`ach.${id}.name`);
+
+    // Условие показываем ВСЕГДА. Поздравление — только если разблокировано.
+    const desc = I18N.t(`ach.${id}.desc`);
+    const progressLine = unlocked
+        ? `✓ ${current} / ${ach.target}`
+        : `${current} / ${ach.target}`;
+
+    textEl.innerHTML = unlocked
+        ? `<strong>${I18N.t('ach.congrats')}</strong><br>${desc}<br><small>${progressLine}</small>`
+        : `${desc}<br><small>${progressLine}</small>`;
 }
+
 function closeAchievementDetail() {
     _achDetailId = null;
     document.getElementById('achievement-detail-modal').classList.add('hidden');
@@ -6364,10 +6964,13 @@ document.addEventListener('app:langchange', () => {
 async function initApp() {
     try {
         await initDB();
-        console.log('IndexedDB инициализирована');
     } catch (error) {
         console.error('Не удалось инициализировать IndexedDB:', error);
         showToast(I18N.t('storage.error'), 'error');
+        // Всё равно прячем заставку и рендерим пустой список
+        document.getElementById('splash-screen')?.classList.add('hidden');
+        diaryEntries = [];
+        renderEntries();
         return;
     }
     preloadMoodImages();
@@ -6422,14 +7025,13 @@ async function initApp() {
     syncThemeColor();
 }
 
-// === ЗАСТАВКА ===
-window.addEventListener('load', () => {
+// === ЗАСТАВКА: скрываем через 2с от старта скрипта, но не раньше DOMContentLoaded ===
+document.addEventListener('DOMContentLoaded', () => {
+    const splash = document.getElementById('splash-screen');
+    if (!splash) return;
     setTimeout(() => {
-        const splash = document.getElementById('splash-screen');
-        if (splash) {
-            splash.classList.add('hidden');
-            setTimeout(() => splash.remove(), 1000);
-        }
+        splash.classList.add('hidden');
+        setTimeout(() => splash.remove(), 1000);
     }, 2000);
 });
 
@@ -6796,6 +7398,62 @@ initApp();
         } catch {}
     }
 
+
+    // В обработчике toolbar-templates-btn:
+document.getElementById('toolbar-templates-btn').addEventListener('click', () => {
+    // Снять active со всех
+    document.querySelectorAll('.toolbar-btn').forEach(b => b.classList.remove('active'));
+    // Поставить active на себя
+    document.getElementById('toolbar-templates-btn').classList.add('active');
+    // Открыть модалку
+    openTemplatesModal();
+});
+
+
+
+
+    // === 👆 СВАЙП ВНИЗ ДЛЯ ЗАКРЫТИЯ СУБПАНЕЛЕЙ ТУЛБАРА ===
+(function initToolbarSwipeClose() {
+    const panels = document.querySelectorAll('.toolbar-subpanel');
+    const SWIPE_THRESHOLD = 60; // px, после которого закрываем
+
+    panels.forEach(panel => {
+        let startY = 0;
+        let currentY = 0;
+        let tracking = false;
+
+        panel.addEventListener('touchstart', (e) => {
+            if (!panel.classList.contains('hidden')) {
+                startY = e.touches[0].clientY;
+                currentY = startY;
+                tracking = true;
+            }
+        }, { passive: true });
+
+        panel.addEventListener('touchmove', (e) => {
+            if (!tracking) return;
+            currentY = e.touches[0].clientY;
+            const delta = currentY - startY;
+            if (delta > 0) {
+                // Визуально тянем панель вниз
+                panel.style.transform = `translateY(${delta}px)`;
+                panel.style.opacity = String(Math.max(0.3, 1 - delta / 200));
+            }
+        }, { passive: true });
+
+        panel.addEventListener('touchend', () => {
+            if (!tracking) return;
+            tracking = false;
+            const delta = currentY - startY;
+            panel.style.transform = '';
+            panel.style.opacity = '';
+            if (delta > SWIPE_THRESHOLD) {
+                closeToolbarPanel();
+            }
+        }, { passive: true });
+    });
+})();
+
     
 
     // ---------- СТАРТ ----------
@@ -6821,15 +7479,23 @@ initApp();
     refreshPermission().then(() => { renderNotifications(); syncSchedule(); });
 })();
 
-// === 🏅 ИКОНКИ ДОСТИЖЕНИЙ (SVG, stroke-стиль приложения, цвет через currentColor) ===
-const ACHIEVEMENT_ICONS = {
-    newbie: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5.6 9.4 4l-1.1.9"/><path d="M12 5.3V3.5"/><path d="M14 5.6l.6-1.6 1.1.9"/><circle cx="12" cy="9.6" r="4.4"/><path d="M10.4 9.1h.01"/><path d="M13.6 9.1h.01"/><path d="M12 10.4l1.3 1-1.3 1-1.3-1z"/><path d="M4.2 13.6l2.5 1.8 2.8-2.2 2.5 2.2 2.5-2.2 2.8 2.2 2.5-1.8"/><path d="M4.2 13.6c.3 3.9 3.7 6.9 7.8 6.9s7.5-3 7.8-6.9"/><path d="M17.4 7.6c1.9 1.3 3.1 3.3 3.2 5.6l-1.9 1.3-1.3-1 1.2-1.3-1.3-1.2 1.2-1.3-1.4-1.1z"/></svg>`,
-    apprentice: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.7 9.2 12 4.8l9.3 4.4L12 13.6z"/><path d="M6.7 11.2v3.6c0 1.5 2.4 2.7 5.3 2.7s5.3-1.2 5.3-2.7v-3.6"/><path d="M21.3 9.2v4.6"/><path d="M21.3 15.6h.01"/></svg>`,
-    master: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.2" width="14" height="12.6" rx="2"/><path d="M8.6 11.6V8.4l1.9 1.5L12 7.4l1.5 2.5 1.9-1.5v3.2z"/><path d="M5 18.2h14v1.6a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 19.8z"/><path d="M16.4 20h.01"/></svg>`,
-    eternal: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6 19.8 6v6.1c0 4.9-3.3 8.5-7.8 9.3-4.5-.8-7.8-4.4-7.8-9.3V6z"/><path d="M9.2 9.9a2.3 2.3 0 1 0 0 4.6c1.5 0 2.2-1.1 2.8-2.3.6-1.2 1.3-2.3 2.8-2.3a2.3 2.3 0 1 1 0 4.6c-1.5 0-2.2-1.1-2.8-2.3-.6-1.2-1.3-2.3-2.8-2.3z"/></svg>`,
-    tireless: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.9" r="2.2"/><path d="M9 9.1 6.4 7.9 5 4.9"/><path d="M15 9.1l2.6-1.2L19 4.9"/><path d="M9.4 8.9h5.2l.9 6-1.1 6.4h-1.5l-.9-5.2-.9 5.2H9.6L8.5 14.9z"/><path d="M8.7 9.6c-1.8 2.5-2.8 5.4-3 8.6l2.8.9"/><path d="M15.3 9.6c1.8 2.5 2.8 5.4 3 8.6l-2.8.9"/></svg>`,
-    nights: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20.5 20.5 3.5"/><path d="M9 5.2V3.4"/><path d="M5.4 6.6 4.1 5.3"/><path d="M4.8 10.2H3"/><path d="M6.6 13.4l-1.3 1.3"/><path d="M12.6 6.4a4.6 4.6 0 1 0-6.2 6.2z"/><path d="M15.8 12.6a4.8 4.8 0 1 0 4.6 6.4 5.6 5.6 0 0 1-4.6-6.4z"/></svg>`,
-    multifaceted: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="8.2" ry="9.2"/><path d="M9.2 9.6h.01"/><path d="M14.8 9.6h.01"/><path d="M8.6 14.6h6.8"/></svg>`,
-    rich: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.3 3.6l.75 1.5 1.65.24-1.2 1.17.28 1.65-1.48-.78-1.48.78.28-1.65-1.2-1.17 1.65-.24z"/><path d="M12 2.4l.85 1.7 1.9.28-1.37 1.34.32 1.88L12 6.7l-1.7.9.32-1.88L9.25 4.38l1.9-.28z"/><path d="M17.7 3.6l.75 1.5 1.65.24-1.2 1.17.28 1.65-1.48-.78-1.48.78.28-1.65-1.2-1.17 1.65-.24z"/><circle cx="12" cy="11.2" r="2.5"/><path d="M8.6 21v-3.6c-2.5-.9-4.2-3.5-4.4-6.6a1.5 1.5 0 0 1 3-.2c.3 2.5 1.6 4.4 3.2 4.4h3.2c1.6 0 2.9-1.9 3.2-4.4a1.5 1.5 0 0 1 3 .2c-.2 3.1-1.9 5.7-4.4 6.6V21z"/></svg>`,
-    colorful: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4a8 8 0 1 0 0 16c1.3 0 1.9-.9 1.5-1.9-.4-1.2.3-2.4 1.7-2.4h1.3a3.5 3.5 0 0 0 3.4-3.2A8.2 8.2 0 0 0 10 4z"/><circle cx="7" cy="9" r="1"/><circle cx="5.6" cy="12.4" r="1"/><circle cx="7.6" cy="15.4" r="1"/><path d="M13.5 15.5l6-6"/><path d="M18.5 8.5l1-1a1.5 1.5 0 0 1 2.1 2.1l-1 1z"/><path d="M13.2 16.2c-1.1.3-1.9 1.1-2.2 2.2 1.1-.3 1.9-1.1 2.2-2.2z"/></svg>`
-};
+
+// === 🖼️ ИКОНКИ ДОСТИЖЕНИЙ (внешние SVG-файлы) ===
+// Файлы лежат в папке icons/ach-<id>.svg
+// Используется как <img src="..."> — цвет задаётся через CSS-фильтр (opacity / grayscale)
+const ACHIEVEMENT_ICONS = Object.fromEntries(
+    [
+        'newbie','apprentice','master','eternal','tireless','nights',
+        'multifaceted','rich','colorful','stability','iron','prodigal',
+        'fullSpectrum','kaleidoscope','deepWell','owl','nightGuard','earlyBird',
+        'sunStreak','chronicler','philosopher','tagMaster','archivist',
+        'legend','collector'
+    ].map(id => [id, `icons/ach-${id}.svg`])
+);
+
+// Хелпер: вернуть <img> для достижения
+function getAchievementIconHtml(id, size = 32) {
+    const src = ACHIEVEMENT_ICONS[id];
+    if (!src) return '';
+    return `<img src="${src}" alt="" width="${size}" height="${size}" class="ach-svg" loading="lazy">`;
+}

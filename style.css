@@ -154,7 +154,7 @@ body {
     background: var(--surface); z-index: 1000; padding: 20px;
     box-shadow: 2px 0 15px rgba(0,0,0,0.2);
     transition: left 0.3s ease; overflow-y: auto;
-    z-index: 1000;
+    
 }
 .sidebar.open { left: 0; }
 .sidebar-backdrop {
@@ -297,7 +297,7 @@ body {
 }
 .entry-title { font-size: 1.1em; font-weight: 600; color: var(--text-color); margin-bottom: 5px; }
 .entry-text {
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
     overflow: hidden; white-space: pre-wrap; line-height: 1.5; font-size: 0.95em;
 }
 
@@ -2283,12 +2283,13 @@ body.theme-blue #menu-btn {
 }
 
 /* 2. Кнопки FAB и Save-Close — темно-голубые */
-body.theme-blue,
-body.theme-blue {
+/* 2. Кнопки FAB и Save-Close — темно-голубые */
+body.theme-blue .nav-center,
+body.theme-blue .action-btn-save {
     background: var(--accent-color) !important;
     color: #0d47a1 !important;
-    /* box-shadow: 0 4px 15px rgba(33, 150, 243, 0.4) !important; */
 }
+
 
 /* 3. Плашка с цитатой — чуть темнее, чем основной фон */
 body.theme-blue .quote-section {
@@ -2540,6 +2541,7 @@ body.theme-blue {
     line-height: 1.4;
     display: -webkit-box;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
@@ -3565,7 +3567,7 @@ body.modal-lock {
 .nostalgia-mood { display: flex; flex-shrink: 0; }
 .nostalgia-text {
     flex: 1; font-size: .8em; line-height: 1.4;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .nostalgia-empty { text-align: center; color: var(--text-muted); padding: 30px 10px; font-size: .9em; line-height: 1.6; }
 
@@ -4415,3 +4417,198 @@ body:not(.theme-dark) .ach-card.unlocked { color: #b8860b; }
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 body:not(.theme-dark) .ach-toast-name { color: #b8860b; }
+
+.toolbar-btn.active { background: var(--accent-color); color: white; border-color: var(--accent-color); }
+
+/* ============================================
+   НАСТРОЕНИЕ ПО ВРЕМЕНИ СУТОК
+   ============================================ */
+.time-of-day-chart {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    padding: 10px 0;
+}
+
+.tod-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+}
+
+.tod-bar-wrap {
+    width: 100%;
+    height: 120px;
+    background: var(--surface-variant);
+    border-radius: 8px;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    position: relative;
+}
+
+.tod-bar {
+    width: 100%;
+    border-radius: 8px 8px 0 0;
+    transition: height 0.4s ease;
+    background: var(--accent-color);
+}
+
+/* Цвета баров по уровню настроения */
+.tod-level-1 .tod-bar { background: #f44336; }
+.tod-level-2 .tod-bar { background: #ff9800; }
+.tod-level-3 .tod-bar { background: #0288d1; }
+.tod-level-4 .tod-bar { background: #8bc34a; }
+.tod-level-5 .tod-bar { background: #1b5e20; }
+.tod-level-empty .tod-bar { background: var(--border-color); }
+
+.tod-emoji {
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tod-score {
+    font-size: 0.9em;
+    font-weight: 600;
+    color: var(--text-color);
+}
+
+.tod-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.75em;
+    color: var(--text-muted);
+    text-align: center;
+    line-height: 1.2;
+}
+
+.tod-icon {
+    font-size: 1.1em;
+}
+
+.time-of-day-empty {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.9em;
+    padding: 20px 0;
+}
+
+/* На очень узких экранах — 2 колонки */
+@media (max-width: 380px) {
+    .time-of-day-chart {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+.time-of-day-insight {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: var(--surface-variant);
+    border-left: 4px solid var(--accent-color);
+    border-radius: 8px;
+    font-size: 0.9em;
+    color: var(--text-color);
+    line-height: 1.4;
+}
+
+.time-of-day-insight + .time-of-day-insight {
+    margin-top: 6px;
+}
+
+.time-of-day-insight.is-neutral {
+    border-left-color: var(--text-muted);
+    opacity: 0.85;
+    font-style: italic;
+}
+
+/* === 🖼️ SVG-иконки достижений (внешние файлы) === */
+.ach-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    /* SVG с stroke="currentColor" не подхватит цвет через <img> —
+       поэтому красим через filter: для золотого эффекта разблокированных */
+    transition: filter 0.2s, opacity 0.2s;
+}
+
+/* Заблокированная карточка: иконка приглушена */
+.ach-card:not(.unlocked) .ach-svg {
+    filter: grayscale(1) opacity(0.45);
+}
+
+/* Разблокированная: золотая */
+.ach-card.unlocked .ach-svg {
+    filter: none;
+    opacity: 1;
+}
+
+/* Скрытое достижение (до разблокировки): ещё сильнее приглушено */
+.ach-card.is-hidden:not(.unlocked) .ach-svg {
+    filter: grayscale(1) opacity(0.25);
+}
+
+/* Иконка в подмодалке детали */
+.achievement-detail-icon .ach-svg {
+    width: 64px;
+    height: 64px;
+}
+.achievement-detail-icon.locked .ach-svg {
+    filter: grayscale(1) opacity(0.5);
+}
+
+.ach-card.unlocked .ach-svg {
+    filter: brightness(0) saturate(100%) invert(85%) sepia(40%) saturate(600%) hue-rotate(5deg) brightness(105%) contrast(101%);
+}
+
+/* === ⬆️ КНОПКА "НАВЕРХ" === */
+.scroll-to-top-btn {
+    position: fixed;
+    /* По центру над таб-баром, чуть выше кнопки "+" */
+    bottom: calc(var(--nav-height, 70px) + 12px);
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--accent-color);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 1004; /* выше контента, ниже модалок */
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.scroll-to-top-btn:not(.hidden) {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(-50%) translateY(0);
+}
+
+.scroll-to-top-btn:hover {
+    background: var(--mood-btn-selected-bg);
+    transform: translateX(-50%) translateY(-2px);
+}
+
+.scroll-to-top-btn:active {
+    transform: translateX(-50%) scale(0.92);
+}
+
+/* В тёмной теме — чуть контрастнее */
+body.theme-dark .scroll-to-top-btn {
+    background: var(--surface-variant);
+    border-color: var(--accent-color);
+}
