@@ -4586,7 +4586,7 @@ body:not(.theme-dark) .ach-toast-name { color: #b8860b; }
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    z-index: 1004; /* выше контента, ниже модалок */
+    z-index: 999; /* выше контента, ниже модалок */
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.25s ease, transform 0.25s ease;
@@ -4695,4 +4695,111 @@ body.theme-dark .scroll-to-top-btn {
 
 #achievement-detail-modal .modal-content {
     z-index: 2;
+}
+
+/* === 🔒 ВОПРОСИК ДЛЯ СКРЫТЫХ ДОСТИЖЕНИЙ (до разблокировки) === */
+.ach-hidden-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 2px dashed var(--border-color);
+    color: var(--text-muted);
+    font-size: 1.1em;
+    font-weight: 800;
+    line-height: 1;
+    user-select: none;
+}
+
+.ach-hidden-icon-lg {
+    width: 64px;
+    height: 64px;
+    font-size: 2em;
+    border-width: 3px;
+}
+
+/* Карточка скрытого до разблокировки — чуть приглушена */
+.ach-card.is-hidden:not(.unlocked) {
+    opacity: 0.85;
+}
+
+.ach-card.is-hidden:not(.unlocked) .ach-progress {
+    letter-spacing: 1px;
+    opacity: 0.6;
+}
+
+
+/* === БЛОКИРОВКА СКРОЛЛА ПОД САЙДБАРОМ === */
+body.sidebar-lock { overflow: hidden; }
+body.sidebar-lock .sidebar {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;   /* инерция не уходит на страницу */
+    touch-action: pan-y;
+}
+.sidebar-backdrop { touch-action: none; } /* палец на фоне не скроллит страницу */
+
+/* Список триггеров и записи дня/триггера — на весь экран, таб-бар скрыт */
+#triggers-list-modal .fullscreen-content,
+#day-entries-modal .fullscreen-content { padding-bottom: 0; }
+
+/* === 🔽 АККОРДЕОН ТРИГГЕРОВ В ГЛУБОКОЙ СТАТИСТИКЕ === */
+.ds-collapse-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 12px 14px;
+    background: var(--surface-variant);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    color: var(--text-color);
+    font: inherit;
+    font-size: 0.95em;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.2s, background 0.2s;
+    -webkit-tap-highlight-color: transparent;
+}
+.ds-collapse-btn:hover { border-color: var(--accent-color); background: var(--mood-btn-selected-bg); }
+.ds-collapse-btn:active { transform: scale(0.99); }
+.ds-collapse-chevron {
+    display: flex;
+    color: var(--accent-color);
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ds-collapse-btn[aria-expanded="true"] .ds-collapse-chevron { transform: rotate(180deg); }
+#triggers-toggle-label { flex: 1; }
+.ds-collapse-count {
+    font-size: 0.8em;
+    font-weight: 700;
+    color: var(--text-muted);
+    background: var(--surface);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 2px 8px;
+}
+.ds-collapse-count:empty { display: none; }
+.ds-collapse-body:not(.hidden) { animation: dsReveal 0.25s ease; }
+@keyframes dsReveal {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* === 🧭 ЗАГОЛОВОК ШАПКИ С ИКОНКОЙ ФИЛЬТРА === */
+.header-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.header-title img { flex-shrink: 0; }
+.header-title span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
