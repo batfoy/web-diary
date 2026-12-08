@@ -1,4 +1,32 @@
-@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Dancing+Script:wght@700&family=Pacifico&family=Great+Vibes&display=swap');
+/* === ✍️ РУКОПИСНЫЕ ШРИФТЫ — локально, работают офлайн === */
+@font-face {
+    font-family: 'Dancing Script';
+    src: url('fonts/DancingScript-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Pacifico';
+    src: url('fonts/Pacifico-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Great Vibes';
+    src: url('fonts/GreatVibes-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Caveat';
+    src: url('fonts/Caveat-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
 /* ============================================
    1. СБРОС И ПЕРЕМЕННЫЕ ТЕМ
    ============================================ */
@@ -51,53 +79,9 @@ body.theme-dark {
     /* (--nav-active-bg и остальные у тебя уже есть) */
 }
 
-body.theme-pastel {
-    --bg-color: #fdf6f0;
-    --card-bg: #fff9f5;
-    --text-color: #5d4037;
-    --text-muted: #a1887f;
-    --border-color: #f0d9cc;
-    --accent-color: #f48fb1;
-    --accent-hover: #f06292;
-    --mood-btn-bg: #fce4ec;
-    --mood-btn-selected-bg: #f8bbd0;
-    --danger-bg: #ffebee;
-    --nav-bg: var(--surface);
-    --nav-active-bg: #f8bbd0;
-    --nav-active-content: #ad1457;
-    --nav-inactive-content: var(--text-muted);
-    --surface: #fff9f5;
-    --surface-variant: #fce4ec;
-    --nav-bg: #fff9f5;
-}
 
-/* ============================================
-   ТЕМА: МЯГКАЯ ГОЛУБАЯ (MY DIARY STYLE)
-   ============================================ */
-body.theme-blue {
-    --bg-color: #e3f2fd;           /* Очень светлый голубой (фон body) */
-    --card-bg: #ffffff;            /* Карточки почти белые */
-    --text-color: #1a2a3a;         /* Темный текст */
-    --text-muted: #6b7b8b;         /* Приглушенный серо-голубой */
-    --border-color: #bbdefb;       /* Светло-голубые границы */
-    
-    --accent-color: #90caf9;   /* Blue 200 — та же ступень, что Pink 200 в пастельной */
-    --accent-hover: #64b5f6;   /* Blue 300 — как Pink 300 в пастельной */
-    --accent-ink: #1565c0;     /* акцент как текст/рамка: читаемый синий */
-    
-    --mood-btn-bg: #bbdefb;        /* Фон кнопок настроения / плашек */
-    --mood-btn-selected-bg: #90caf9; /* Выбранные кнопки */
-    
-    --danger-color: #f44336;
-    --danger-bg: #ffebee;
-    --nav-bg: var(--surface);
-    --nav-active-bg: #bbdefb;
-    --nav-active-content: #0d47a1;
-    --nav-inactive-content: #6b7b8b;
-    --surface: #ffffff;
-    --surface-variant: #bbdefb;
-    --nav-bg: #ffffff;
-}
+
+
 
 /* ============================================
    2. БАЗА
@@ -2274,41 +2258,6 @@ body.multi-delete-active { touch-action: pan-y; }
 
 
 /* ============================================
-   ИНДИВИДУАЛЬНЫЕ НАСТРОЙКИ ДЛЯ ГОЛУБОЙ ТЕМЫ
-   ============================================ */
-
-/* 1. Кнопка меню (гамбургер) — темная */
-body.theme-blue #menu-btn {
-    color: #0d47a1; /* Темно-синий */
-}
-
-/* 2. Кнопки FAB и Save-Close — темно-голубые */
-/* 2. Кнопки FAB и Save-Close — темно-голубые */
-body.theme-blue .nav-center,
-body.theme-blue .action-btn-save {
-    background: var(--accent-color) !important;
-    color: #0d47a1 !important;
-}
-
-
-/* 3. Плашка с цитатой — чуть темнее, чем основной фон */
-body.theme-blue .quote-section {
-    background: #bbdefb !important; /* Средне-голубой */
-    color: #000000 !important;      /* Темно-синий текст */
-}
-
-/* 6. Карточки записей — белые с легкой голубой тенью */
-body.theme-blue .entry-card {
-    background: #ffffff !important;
-    border: 1px solid #e3f2fd;
-}
-
-/* 7. Кнопка "Меню" в шапке (три полоски) */
-body.theme-blue {
-    background: #e3f2fd; /* Как фон, чтобы не сливалось */
-}
-
-/* ============================================
    ЦВЕТОВЫЕ ИНДИКАТОРЫ ТЕМ В БОКОВОМ МЕНЮ
    ============================================ */
 
@@ -3211,10 +3160,7 @@ body:not(.theme-dark) .entry-trigger-chip.trigger-level-5 { color: #1b5e20; }
     margin-bottom: 0;
 }
 
-/* Фикс невидимого заголовка "Статистика" в голубой теме */
-body.theme-blue #stats-modal .entry-modal-header h2 {
-    color: var(--text-color) !important;
-}
+
 
 /* Цветовые индикаторы для строк статистики */
 .stats-item {
@@ -4252,34 +4198,8 @@ body.theme-dark .trigger-add-btn { background: #2e7d32; }
 .ds-bridge-title { font-size: .84em; font-weight: 700; color: var(--text-color); }
 .ds-bridge-sub { font-size: .72em; line-height: 1.5; color: var(--text-muted); }
 
-/* === МЯГКАЯ ГОЛУБАЯ: читаемость на светлом акценте === */
-body.theme-blue .nav-center,
-body.theme-blue .btn-primary,
-body.theme-blue .modal-btn.primary,
-body.theme-blue .back-btn,
-body.theme-blue .toolbar-btn.active,
-body.theme-blue .toolbar-panel-close-btn,
-body.theme-blue .trigger-chip.active,
-body.theme-blue .ds-day.active,
-body.theme-blue .segmented-btn.active,
-body.theme-blue .entry-card.selected::after,
-body.theme-blue .bg-option-btn.selected::after,
-body.theme-blue .custom-checkbox-marker.checked::after {
-    color: #0d47a1;
-}
 
-/* Акцент как текст — берём читаемую версию */
-body.theme-blue .stats-value.large,
-body.theme-blue #entry-text a,
-body.theme-blue .period-option.active,
-body.theme-blue .ds-perm-ok,
-body.theme-blue .lang-row.selected .settings-row-title,
-body.theme-blue .toast-action {
-    color: var(--accent-ink);
-}
-body.theme-blue .toast-action { border-color: var(--accent-ink); }
-body.theme-blue .calendar-day.today { border-color: var(--accent-ink); }
-body.theme-blue .pin-dot { border-color: var(--accent-ink); }
+
 
 /* ============================================
    ЗАПРЕТ ВЫДЕЛЕНИЯ ТЕКСТА
@@ -4421,110 +4341,167 @@ body:not(.theme-dark) .ach-toast-name { color: #b8860b; }
 .toolbar-btn.active { background: var(--accent-color); color: white; border-color: var(--accent-color); }
 
 /* ============================================
-   НАСТРОЕНИЕ ПО ВРЕМЕНИ СУТОК
+   🕐 НАСТРОЕНИЕ ПО ВРЕМЕНИ СУТОК
+   Метка сверху → бар → эмодзи → балл
    ============================================ */
-.time-of-day-chart {
+#time-of-day-chart {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    padding: 10px 0;
+    gap: 8px;
+    align-items: end;
+    padding: 4px 0 2px;
 }
 
 .tod-col {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-}
-
-.tod-bar-wrap {
-    width: 100%;
-    height: 120px;
+    gap: 7px;
+    padding: 10px 4px 9px;
+    border-radius: 14px;
     background: var(--surface-variant);
-    border-radius: 8px;
-    display: flex;
-    align-items: flex-end;
-    overflow: hidden;
-    position: relative;
+    border: 1px solid var(--border-color);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s, box-shadow 0.2s;
+}
+.tod-col:hover {
+    transform: translateY(-3px);
+    border-color: hsl(var(--tod-hue) 65% 55%);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
 }
 
-.tod-bar {
-    width: 100%;
-    border-radius: 8px 8px 0 0;
-    transition: height 0.4s ease;
-    background: var(--accent-color);
-}
+/* --- своя идентичность у каждого периода --- */
+.tod-col[data-period="night"]   { --tod-hue: 245; }
+.tod-col[data-period="morning"] { --tod-hue: 28; }
+.tod-col[data-period="day"]     { --tod-hue: 199; }
+.tod-col[data-period="evening"] { --tod-hue: 330; }
 
-/* Цвета баров по уровню настроения */
-.tod-level-1 .tod-bar { background: #f44336; }
-.tod-level-2 .tod-bar { background: #ff9800; }
-.tod-level-3 .tod-bar { background: #0288d1; }
-.tod-level-4 .tod-bar { background: #8bc34a; }
-.tod-level-5 .tod-bar { background: #1b5e20; }
-.tod-level-empty .tod-bar { background: var(--border-color); }
-
-.tod-emoji {
-    width: 26px;
-    height: 26px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.tod-score {
-    font-size: 0.9em;
-    font-weight: 600;
-    color: var(--text-color);
-}
-
+/* --- 1. МЕТКА ВРЕМЕНИ (сверху) --- */
 .tod-label {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
-    font-size: 0.75em;
-    color: var(--text-muted);
-    text-align: center;
-    line-height: 1.2;
+    gap: 5px;
+    margin: 0;
+    order: 0;
 }
-
 .tod-icon {
-    font-size: 1.1em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: hsl(var(--tod-hue) 72% 93%);
+    border: 1px solid hsl(var(--tod-hue) 55% 78%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7),
+                0 2px 6px hsl(var(--tod-hue) 50% 40% / 0.18);
+    overflow: hidden;
+    flex-shrink: 0;
 }
+.tod-icon-img { display: block; width: 20px; height: 20px; object-fit: contain; }
+.tod-icon-fallback { display: none; font-size: 15px; line-height: 1; }
+.tod-icon-img.is-missing { display: none; }
+.tod-icon-img.is-missing + .tod-icon-fallback { display: block; }
 
+.tod-label-text {
+    font-size: 0.62em;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: hsl(var(--tod-hue) 55% 34%);
+    text-align: center;
+    line-height: 1.15;
+}
+body.theme-dark .tod-label-text,
+body.theme-blue .tod-label-text { color: hsl(var(--tod-hue) 78% 76%); }
+
+/* --- 2. БАР --- */
+.tod-bar-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 40px;
+    height: 108px;
+    display: flex;
+    align-items: flex-end;
+    border-radius: 10px;
+    background:
+        repeating-linear-gradient(
+            to top,
+            transparent 0 26px,
+            var(--border-color) 26px 27px
+        ),
+        var(--surface);
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+}
+.tod-bar {
+    width: 100%;
+    border-radius: 9px 9px 0 0;
+    background: linear-gradient(180deg, var(--tod-bar-2), var(--tod-bar));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 -2px 10px rgba(0, 0, 0, 0.12);
+    animation: todGrow 0.65s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 80ms);
+}
+@keyframes todGrow { from { height: 0; } to { height: var(--h, 0%); } }
+
+.tod-level-1 { --tod-bar: #F44336; --tod-bar-2: #FF8A80; }
+.tod-level-2 { --tod-bar: #FF9800; --tod-bar-2: #FFCC80; }
+.tod-level-3 { --tod-bar: #0288D1; --tod-bar-2: #4FC3F7; }
+.tod-level-4 { --tod-bar: #8BC34A; --tod-bar-2: #C5E1A5; }
+.tod-level-5 { --tod-bar: #1B5E20; --tod-bar-2: #66BB6A; }
+.tod-level-empty { --tod-bar: var(--border-color); --tod-bar-2: var(--border-color); }
+.tod-level-empty .tod-bar-wrap { border-style: dashed; }
+.tod-level-empty .tod-bar { animation: none; box-shadow: none; }
+
+/* --- 3. ЭМОДЗИ и 4. БАЛЛ (снизу) --- */
+.tod-emoji { display: flex; align-items: center; justify-content: center; height: 24px; line-height: 1; }
+.tod-score {
+    font-size: 0.86em;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--tod-bar);
+    line-height: 1;
+}
+body.theme-dark .tod-score,
+body.theme-blue .tod-score { color: var(--tod-bar-2); }
+.tod-level-empty .tod-score { color: var(--text-muted); font-weight: 600; }
+
+/* --- пустое состояние и инсайты --- */
 .time-of-day-empty {
+    grid-column: 1 / -1;
     text-align: center;
     color: var(--text-muted);
-    font-size: 0.9em;
-    padding: 20px 0;
+    font-size: 0.85em;
+    padding: 18px 6px;
+    margin: 0;
 }
-
-/* На очень узких экранах — 2 колонки */
-@media (max-width: 380px) {
-    .time-of-day-chart {
-        grid-template-columns: repeat(2, 1fr);
-    }
-}
-
 .time-of-day-insight {
-    margin-top: 10px;
+    margin: 10px 0 0;
     padding: 10px 12px;
-    background: var(--surface-variant);
-    border-left: 4px solid var(--accent-color);
-    border-radius: 8px;
-    font-size: 0.9em;
+    font-size: 0.82em;
+    line-height: 1.45;
     color: var(--text-color);
-    line-height: 1.4;
+    background: var(--surface-variant);
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--accent-color);
+    border-radius: 10px;
 }
-
-.time-of-day-insight + .time-of-day-insight {
-    margin-top: 6px;
-}
-
 .time-of-day-insight.is-neutral {
-    border-left-color: var(--text-muted);
-    opacity: 0.85;
-    font-style: italic;
+    border-left-color: var(--border-color);
+    color: var(--text-muted);
+}
+.time-of-day-insight strong { color: var(--accent-ink, var(--accent-color)); }
+
+@media (max-width: 360px) {
+    #time-of-day-chart { gap: 5px; }
+    .tod-col { padding: 8px 2px; }
+    .tod-bar-wrap { height: 92px; }
+    .tod-icon { width: 26px; height: 26px; }
+    .tod-icon-img { width: 17px; height: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .tod-bar { animation: none; }
+    .tod-col:hover { transform: none; }
 }
 
 /* === 🖼️ SVG-иконки достижений (внешние файлы) === */
@@ -4802,4 +4779,205 @@ body.sidebar-lock .sidebar {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* ============================================
+   🌊 ТЕМА «JOURNEY» (заменяет мягкую голубую)
+   Только цвета: фон-тил, карточки, циан-акцент
+   ============================================ */
+body.theme-blue {
+    /* --- поверхности --- */
+    --bg-color: #172530;
+    --card-bg: #1e3339;
+    --surface: #1e3339;
+    --surface-variant: #263d44;
+    --border-color: #2e454d;
+
+    /* --- текст --- */
+    --text-color: #e4ecef;
+    --text-muted: #90a4ab;
+
+    /* --- акценты --- */
+    --accent-color: #0f7683;        /* кнопки, FAB, активные фоны */
+    --accent-hover: #0c626e;
+    --accent-ink: #7fd4e8;          /* текст и иконки на тёмном */
+
+    /* --- плашки настроения --- */
+    --mood-btn-bg: #22383e;
+    --mood-btn-selected-bg: #2c4c54;
+
+    /* --- опасность --- */
+    --danger-color: #ff8a7a;
+    --danger-bg: #3a2422;
+
+    /* --- навигация --- */
+    --nav-bg: #0d1519;
+    --nav-active-bg: #2b4a53;
+    --nav-active-content: #d3ebf1;
+    --nav-inactive-content: #8b9ba1;
+
+    /* гасим старые светлые правила темы */
+    background: var(--bg-color) !important;
+    color: var(--text-color) !important;
+}
+
+/* --- шапка: почти чёрная, как в Journey --- */
+body.theme-blue .top-header {
+    background: #0e1a20;
+    border-bottom-color: #22363d;
+}
+body.theme-blue .header-icon { color: var(--accent-ink); }
+
+/* --- карточки записей --- */
+body.theme-blue .entry-card {
+    background: var(--surface) !important;
+    border-color: transparent;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+body.theme-blue .entry-card.selected {
+    background: var(--mood-btn-selected-bg) !important;
+    border-color: var(--accent-ink);
+}
+
+/* --- верхние виджеты: индиго + сланец, как «Сегодня» / «Ностальгия» --- */
+body.theme-blue .widget-stats { background: linear-gradient(135deg, #4a4a72 0%, #3e3e60 100%); }
+body.theme-blue .widget-nostalgia { background: linear-gradient(135deg, #3a4a4e 0%, #334246 100%); }
+body.theme-blue .home-widgets-dot.active { background: var(--accent-ink); }
+
+/* --- плашка прогресса: тёмный тил, как баннер «Облако» --- */
+body.theme-blue .progress-card { background: linear-gradient(135deg, #25454a 0%, #1f3b40 100%); }
+body.theme-blue .progress-icon { color: var(--accent-ink); }
+body.theme-blue .progress-bar-bg { background: rgba(255, 255, 255, 0.14); }
+body.theme-blue .progress-bar-fill { background: var(--accent-ink); }
+
+/* --- FAB и активная вкладка --- */
+body.theme-blue .nav-center {
+    background: var(--accent-color);
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(15, 118, 131, 0.45);
+}
+body.theme-blue .nav-center:active { background: var(--accent-hover); }
+
+/* --- светлый циан там, где акцент используется как текст/иконка --- */
+body.theme-blue .stats-value.large,
+body.theme-blue .picker-value,
+body.theme-blue .period-option.active,
+body.theme-blue .scroll-top-btn,
+body.theme-blue .ds-collapse-chevron,
+body.theme-blue .pin-modal-content h2,
+body.theme-blue #entry-text a,
+body.theme-blue .tag-pill:hover { color: var(--accent-ink); }
+body.theme-blue .pixel-cell.today { outline-color: var(--accent-ink); }
+body.theme-blue .btn-secondary:hover { background: var(--mood-btn-selected-bg); }
+
+/* --- чипсы триггеров: светлые оттенки на тёмном фоне --- */
+body.theme-blue .entry-trigger-chip.trigger-level-1 { color: #e57373; }
+body.theme-blue .entry-trigger-chip.trigger-level-2 { color: #ffb74d; }
+body.theme-blue .entry-trigger-chip.trigger-level-3 { color: #4fc3f7; }
+body.theme-blue .entry-trigger-chip.trigger-level-4 { color: #aed581; }
+body.theme-blue .entry-trigger-chip.trigger-level-5 { color: #81c784; }
+
+/* --- превью темы в сайдбаре --- */
+body .theme-btn[data-theme="blue"]::before {
+    background-color: #172530;
+    background-image: linear-gradient(160deg, #0f7683 0%, #172530 60%, #4a4a72 100%);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* ============================================
+   ❄️ ТЕМА «ХОЛОДНАЯ» (заменяет пастельную)
+   Только цвета: ледяной голубой + азур + янтарь
+   ============================================ */
+body.theme-pastel {
+    /* --- поверхности --- */
+    --bg-color: #d5e4f7;
+    --card-bg: #e9f2fd;
+    --surface: #e9f2fd;
+    --surface-variant: #cfe0f5;
+    --border-color: #b9d0ea;
+
+    /* --- текст --- */
+    --text-color: #1f2d3d;
+    --text-muted: #64798f;
+
+    /* --- акценты --- */
+    --accent-color: #2b74cc;        /* кнопки, FAB, активные фоны */
+    --accent-hover: #2461ad;
+    --accent-ink: #1c5fa8;          /* текст и иконки на светлом */
+    --warm-accent: #f5a623;         /* янтарь: огонёк, прогресс */
+
+    /* --- плашки настроения --- */
+    --mood-btn-bg: #dbe8f8;
+    --mood-btn-selected-bg: #bcd8f5;
+
+    /* --- опасность --- */
+    --danger-color: #d94a4a;
+    --danger-bg: #fbe4e4;
+
+    /* --- навигация --- */
+    --nav-bg: #cbdaee;
+    --nav-active-bg: #a9cbef;
+    --nav-active-content: #14406e;
+    --nav-inactive-content: #6b7f95;
+}
+
+/* --- шапка: тот же ледяной фон, что и страница --- */
+body.theme-pastel .top-header {
+    background: #dbe8f7;
+    border-bottom-color: #c3d7ee;
+}
+body.theme-pastel .header-icon { color: var(--accent-ink); }
+
+/* --- карточки записей: почти белые, мягкая голубая тень --- */
+body.theme-pastel .entry-card {
+    background: var(--surface);
+    box-shadow: 0 2px 10px rgba(70, 110, 160, 0.12);
+}
+body.theme-pastel .entry-card.selected {
+    background: var(--mood-btn-selected-bg);
+    border-color: var(--accent-color);
+}
+body.theme-pastel .entries-date-header { color: #4a6178; }
+
+/* --- виджеты: глубокий navy + ледник --- */
+body.theme-pastel .widget-stats { background: linear-gradient(135deg, #3f5f86 0%, #2c4463 100%); }
+body.theme-pastel .widget-nostalgia { background: linear-gradient(135deg, #5b87b5 0%, #3f6a97 100%); }
+body.theme-pastel .home-widgets-dot.active { background: var(--accent-color); }
+
+/* --- прогресс: азурная плашка с янтарной полосой --- */
+body.theme-pastel .progress-card { background: linear-gradient(135deg, #5b9fe3 0%, #3d7fc9 100%); }
+body.theme-pastel .progress-icon { color: var(--warm-accent); }
+body.theme-pastel .progress-bar-bg { background: rgba(255, 255, 255, 0.28); }
+body.theme-pastel .progress-bar-fill { background: var(--warm-accent); }
+
+/* --- FAB --- */
+body.theme-pastel .nav-center {
+    background: var(--accent-color);
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(43, 116, 204, 0.42);
+}
+body.theme-pastel .nav-center:active { background: var(--accent-hover); }
+
+/* --- акцент как текст/иконка: чуть глубже для читаемости --- */
+body.theme-pastel .stats-value.large,
+body.theme-pastel .picker-value,
+body.theme-pastel .period-option.active,
+body.theme-pastel .scroll-top-btn,
+body.theme-pastel .ds-collapse-chevron,
+body.theme-pastel .pin-modal-content h2,
+body.theme-pastel #entry-text a { color: var(--accent-ink); }
+body.theme-pastel .pixel-cell.today { outline-color: var(--accent-ink); }
+
+/* --- теги и чипсы на светлом --- */
+body.theme-pastel .tag-pill:hover {
+    background: var(--mood-btn-selected-bg);
+    border-color: var(--accent-color);
+}
+body.theme-pastel .btn-secondary:hover { background: var(--mood-btn-selected-bg); }
+
+/* --- превью темы в сайдбаре --- */
+body .theme-btn[data-theme="pastel"]::before {
+    background-color: #d5e4f7;
+    background-image: linear-gradient(160deg, #e9f2fd 0%, #a9cbef 55%, #2b74cc 100%);
+    border-color: rgba(31, 45, 61, 0.15);
 }

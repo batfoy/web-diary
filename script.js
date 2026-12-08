@@ -3108,33 +3108,42 @@ function renderDeepStats() {
     }
 }
 
-// === 🕐 РЕНДЕР БЛОКА «НАСТРОЕНИЕ ПО ВРЕМЕНИ СУТОК» ===
-// Вызывается из renderDeepStats(). Показывает 4 столбика: ночь / утро / день / вечер
+// === 🕐 НАСТРОЕНИЕ ПО ВРЕМЕНИ СУТОК ===
+// Порядок в колонке: метка времени (иконка + название) → бар → эмодзи → балл
+const TOD_ICONS = {
+    night:   'triggers/tod-night.svg',
+    morning: 'triggers/tod-morning.svg',
+    day:     'triggers/tod-day.svg',
+    evening: 'triggers/tod-evening.svg'
+};
+const TOD_FALLBACK = { night: '🌙', morning: '🌅', day: '☀️', evening: '🌆' };
+
 function renderTimeOfDayChart() {
     const container = document.getElementById('time-of-day-chart');
     if (!container) return;
 
     const data = getMoodByTimeOfDay();
     const buckets = [
-        { key: 'night',   label: 'deep.timeNight',   icon: '🌙' },
-        { key: 'morning', label: 'deep.timeMorning', icon: '🌅' },
-        { key: 'day',     label: 'deep.timeDay',     icon: '☀️' },
-        { key: 'evening', label: 'deep.timeEvening', icon: '🌆' },
+        { key: 'night',   label: 'deep.timeNight' },
+        { key: 'morning', label: 'deep.timeMorning' },
+        { key: 'day',     label: 'deep.timeDay' },
+        { key: 'evening', label: 'deep.timeEvening' }
     ];
 
-    // Если данных нет совсем — заглушка
+    // Убираем прошлые инсайты, чтобы не дублировались при перерисовке
+    const section = container.parentElement;
+    if (section) section.querySelectorAll('.time-of-day-insight').forEach(el => el.remove());
+
     const hasAny = buckets.some(b => data[b.key] !== null);
     if (!hasAny) {
         container.innerHTML = `<p class="time-of-day-empty">${I18N.t('deep.timeOfDayEmpty')}</p>`;
         return;
     }
 
-    // Максимум для шкалы — 10 (максимальный score)
     const MAX = 10;
-
-    container.innerHTML = buckets.map(b => {
+    container.innerHTML = buckets.map((b, i) => {
         const score = data[b.key];
-        const pct = score === null ? 0 : Math.round((score / MAX) * 100);
+        const pct = score === null ? 0 : Math.max(3, Math.round((score / MAX) * 100));
         const emoji = score === null ? '—' : getMoodSvg(getEmojiByScore(score), 24);
         const scoreText = score === null ? '—' : score.toFixed(1);
         const levelClass = score === null
@@ -3144,58 +3153,60 @@ function renderTimeOfDayChart() {
             : score <= 6 ? 'tod-level-3'
             : score <= 8 ? 'tod-level-4'
             : 'tod-level-5';
+        const label = I18N.t(b.label);
 
         return `
-            <div class="tod-col ${levelClass}">
-                <div class="tod-bar-wrap">
-                    <div class="tod-bar" style="height: ${pct}%;"></div>
-                </div>
-                <div class="tod-emoji">${emoji}</div>
-                <div class="tod-score">${scoreText}</div>
-                <div class="tod-label">
-                    <span class="tod-icon">${b.icon}</span>
-                    <span>${I18N.t(b.label)}</span>
-                </div>
+        <div class="tod-col ${levelClass}" data-period="${b.key}" style="--i:${i}"
+             role="img" aria-label="${label}: ${scoreText}" title="${label}: ${scoreText}">
+            <div class="tod-label">
+                <span class="tod-icon">
+                    <img class="tod-icon-img" src="${TOD_ICONS[b.key]}" alt="" width="20" height="20">
+                    <span class="tod-icon-fallback" aria-hidden="true">${TOD_FALLBACK[b.key]}</span>
+                </span>
+                <span class="tod-label-text">${label}</span>
             </div>
-        `;
+            <div class="tod-bar-wrap">
+                <div class="tod-bar" style="--h:${pct}%; height:${pct}%;"></div>
+            </div>
+            <div class="tod-emoji">${emoji}</div>
+            <div class="tod-score">${scoreText}</div>
+        </div>`;
     }).join('');
-        // Удаляем старые инсайты (если были), чтобы не дублировались
-    const section = container.parentElement;
-    if (section) {
-        section.querySelectorAll('.time-of-day-insight').forEach(el => el.remove());
-    }
 
-    // Получаем массив инсайтов
+    // Если SVG ещё не положили — тихо показываем эмодзи-запаску
+    container.querySelectorAll('.tod-icon-img').forEach(img => {
+        img.addEventListener('error', () => img.classList.add('is-missing'), { once: true });
+    });
+
+    // Инсайты — в исходном порядке, каждый следующий за предыдущим
+    let anchor = container;
     const insights = getTimeOfDayInsights();
-
-    if (insights.length === 0) {
-        // Нейтральный инсайт: данных мало или нет закономерности
+    if (!insights.length) {
         const neutral = document.createElement('p');
         neutral.className = 'time-of-day-insight is-neutral';
         neutral.innerHTML = I18N.t('deep.timeInsightNeutral');
-        container.after(neutral);
+        anchor.after(neutral);
         return;
     }
-
     insights.forEach(insight => {
         const el = document.createElement('p');
         el.className = 'time-of-day-insight';
-
         if (insight.type === 'habit') {
             el.innerHTML = I18N.t('deep.timeInsightHabit', {
                 period: I18N.t(insight.labelKey),
-                pct: insight.pct,
+                pct: insight.pct
             });
-        } else if (insight.type === 'mood') {
+        } else {
             el.innerHTML = I18N.t('deep.timeInsightMood', {
                 best: I18N.t(insight.bestLabelKey),
                 worst: I18N.t(insight.worstLabelKey),
                 diff: insight.diff,
                 bestScore: insight.bestScore,
-                worstScore: insight.worstScore,
+                worstScore: insight.worstScore
             });
         }
-        container.after(el);
+        anchor.after(el);
+        anchor = el;
     });
 }
 

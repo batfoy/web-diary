@@ -52,6 +52,10 @@ const urlsToCache = [
     './icons/ach-archivist.svg',
     './icons/ach-legend.svg',
     './icons/ach-collector.svg',
+    './fonts/DancingScript-Bold.woff2',
+    './fonts/Pacifico-Regular.woff2',
+    './fonts/GreatVibes-Regular.woff2',
+    './fonts/Caveat-Bold.woff2',
 ];
 
 // === INSTALL: кэшируем файлы при первой установке ===
