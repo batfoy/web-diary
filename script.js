@@ -56,11 +56,12 @@ const TRIGGER_GROUPS = [
     { id: 'emotions', name: 'Эмоции', icon: '😊', triggers: [
         { name: 'счастье', icon: '😊' }, { name: 'спокойствие', icon: '😌' },
         { name: 'благодарность', icon: '🙏' }, { name: 'уверенность', icon: '💪' },
+        { name: 'расслабленность', icon: '🛋️' },
         { name: 'усталость', icon: '😴' }, { name: 'скука', icon: '🥱' },
         { name: 'волнение', icon: '😬' }, { name: 'грусть', icon: '😢' },
         { name: 'неуверенность', icon: '😕' }, { name: 'тревога', icon: '😰' },
         { name: 'стресс', icon: '😫' }, { name: 'злость', icon: '😠' },
-        { name: 'отчаяние', icon: '😞' }
+        { name: 'отчаяние', icon: '😞' }, 
     ]},
     { id: 'sleep', name: 'Сон', icon: '🌙', triggers: [
         { name: 'хороший', icon: '😴' }, { name: 'средний', icon: '💤' }, { name: 'плохой', icon: '😵' }
@@ -85,6 +86,147 @@ const TRIGGER_GROUPS = [
 // Плоский список — для совместимости со старой быстрой модалкой
 const AVAILABLE_TRIGGERS = TRIGGER_GROUPS.flatMap(g => g.triggers.map(t => `${t.icon} ${t.name}`));
 
+// === 🖼️ SVG-ИКОНКИ ТРИГГЕРОВ (папка /triggers) ===
+const TRIGGER_ICON_DIR = 'triggers/';
+// === 🗂️ ИКОНКИ ГРУПП (из тех же файлов triggers/) ===
+const TRIGGER_GROUP_ICONS = {
+    emotions:     'happiness',
+    sleep:        'sleep-good',
+    health:       'exercise',
+    hobby:        'art',
+    food:         'healthy-food',
+    productivity: 'focus'
+};
+function groupIconHtml(groupId, size = 22) {
+    const slug = TRIGGER_GROUP_ICONS[groupId] || 'focus';
+    return triggerIconHtml(slug, slug, size);
+}
+const TRIGGER_SLUGS = {
+    // --- встроенные  (значения = реальные файлы) ---
+    'счастье':'happiness','спокойствие':'calmness','благодарность':'gratitude','уверенность':'confidence',
+    'расслабленность':'relax','расслабление':'relax','отдых души':'relax',
+    'усталость':'tiredness','скука':'boredom','волнение':'nervousness','грусть':'sadness',
+    'неуверенность':'insecurity','тревога':'anxiety','стресс':'stress','злость':'anger','отчаяние':'despair',
+    'хороший':'sleep-good','средний':'sleep-average','плохой':'sleep-bad',
+    'спорт':'exercise','ходьба':'walking','здоровое питание':'healthy-eating','медитация':'meditation',
+    'кино':'movies','чтение':'reading','игры':'gaming','отдых':'vacation','искусство':'art',
+    'здоровая':'healthy-food','фастфуд':'fast-food','домашняя':'home-cooked','сладости':'cake','вода':'water',
+    'начинать рано':'time','составить список':'make-a-list','сконцентрироваться':'focus','рассеянность':'distraction',
+    
+
+    // --- синонимы встроенных ---
+    'радость':'happiness','печаль':'sadness','гнев':'anger','творчество':'art','отпуск':'vacation',
+    'фильм':'movies','фильмы':'movies','книга':'reading','книги':'reading','гейминг':'gaming',
+    'тренировка':'exercise','зарядка':'exercise','прогулка':'walking','здоровая еда':'healthy-food',
+    'домашняя еда':'home-cooked','торт':'cake','пирожное':'cake','десерт':'cake',
+    'рано':'time','время':'time','список':'make-a-list','список дел':'make-a-list','фокус':'focus','концентрация':'focus',
+
+    // --- новые иконки ---
+    '18+':'18','самолет':'airplane','самолёт':'airplane','перелет':'airplane','перелёт':'airplane',
+    'яблоко':'apple-border','фрукты':'apple-border','салон':'beauty-salon','салон красоты':'beauty-salon',
+    'маникюр':'beauty-salon','птица':'bird','птицы':'bird','выгорание':'bornout','белье':'bra','бельё':'bra',
+    'машина':'car','автомобиль':'car','вождение':'car','общение':'chat','переписка':'chat','чат':'chat',
+    'курица':'chicken','яйцо':'chicken-egg','яйца':'chicken-egg','сигарета':'cigarette','сигареты':'cigarette','курение':'cigarette',
+    'облако':'cloud','пасмурно':'cloud','морось':'cloud-rain-dots','изморось':'cloud-rain-dots',
+    'кофе':'coffee','кофейня':'coffee','чай':'cup','чашка':'cup','танец':'dance','танцы':'dance',
+    'доставка':'delivery','поза':'doggie-style','ухо':'ear','слух':'ear','слушать':'ear',
+    'подкаст':'ear','подкасты':'ear','аудиокнига':'ear','семья':'family','родные':'family','гендер':'gender',
+    'привидение':'ghost','кошмар':'ghost','кошмары':'ghost','хэллоуин':'ghost',
+    'бокалы':'glasses','шампанское':'glasses','алкоголь':'glasses','наушники':'headphones',
+    'разбитое сердце':'heart-crack','расставание':'heart-crack','дом':'home','дома':'home',
+    'больница':'hospital','врач':'hospital','болезнь':'hospital','природа':'leaf-pictogram','лист':'leaf-pictogram',
+    'губы':'lips','поцелуй':'lips','путешествие':'location','поездка':'location','место':'location',
+    'средний палец':'middle-finger','деньги':'money','финансы':'money','зарплата':'money',
+    'монстр':'monster','страх':'monster','страхи':'monster','ночное небо':'moon-cloud','ночь':'moon-cloud',
+    'музыка':'music-note','песня':'music-note','трусы':'panties','задумчивость':'pensive','размышления':'pensive',
+    'утконос':'platypus','пилон':'pole-dance','дождь':'rain','дорога':'road','путь':'road',
+    'роза':'rose-3','цветы':'rose-3','бег':'run','пробежка':'run','секс':'sex','овечка':'sheep','овца':'sheep-1',
+    'сноуборд':'snowboarding','переменная облачность':'sun-cloud','солнечно':'sun-cloud',
+    'ёлка':'tree','елка':'tree','дерево':'tree','видео':'video','ютуб':'video','youtube':'video',
+    'ветер':'wind-svgrepo','ветрено':'wind-svgrepo','вино':'wine','работа':'work','упражнение':'exercise',
+    
+};
+
+
+// === 🖼️ ИКОНКИ ТРИГГЕРОВ: единый слой ===
+
+// файлы в папке, которые НЕ являются иконками триггеров
+const TRIGGER_ICON_IGNORE = [
+    'index', 'sprite', 'triggers-sprite', 'all', 'preview', 'demo', 'test',
+    'close-circle', 'tod-day', 'tod-evening', 'tod-morning', 'tod-night'
+];
+
+const TRIGGER_TRANSLIT = {а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};
+
+function triggerSlug(name) {
+    const key = String(name || '').trim().toLowerCase();
+    if (TRIGGER_SLUGS[key]) return TRIGGER_SLUGS[key];
+    const latin = key.split('').map(ch => TRIGGER_TRANSLIT[ch] !== undefined ? TRIGGER_TRANSLIT[ch] : ch).join('');
+    return latin.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'trigger';
+}
+
+// "😌 спокойствие" → { emoji, name }
+function splitTrigger(key) {
+    const s = String(key || '').trim();
+    const sp = s.indexOf(' ');
+    return sp === -1 ? { emoji: '•', name: s } : { emoji: s.slice(0, sp), name: s.slice(sp + 1).trim() };
+}
+
+// латинский слаг (выбран из библиотеки) или эмодзи?
+function isIconSlug(v) {
+    return typeof v === 'string' && /^[a-z0-9][a-z0-9._-]*$/i.test(v.trim());
+}
+
+// принимает объект {icon,name}, строку-ключ "emoji имя" или готовый слаг
+function triggerIconSlug(t) {
+    if (typeof t === 'string') {
+        if (isIconSlug(t)) return t.trim();
+        const { emoji, name } = splitTrigger(t);
+        return isIconSlug(emoji) ? emoji.trim() : triggerSlug(name);
+    }
+    if (t && typeof t === 'object') {
+        return isIconSlug(t.icon) ? t.icon.trim() : triggerSlug(t.name);
+    }
+    return 'trigger';
+}
+
+function triggerIconHtml(icon, name, size = 20) {
+    const slug = triggerIconSlug({ icon, name });
+    const src = TRIGGER_ICON_DIR + slug + '.svg';
+    const fallback = isIconSlug(icon) ? '•' : (icon || '•');
+    return `<img class="trigger-icon" src="${src}" alt="" width="${size}" height="${size}" data-emoji="${escapeHtml(fallback)}" loading="lazy" draggable="false">`;
+}
+
+// обратный словарь слаг → русское имя (первое вхождение = каноническое)
+let _slugTitleCache = null;
+function triggerTitleBySlug(slug) {
+    if (!_slugTitleCache) {
+        _slugTitleCache = {};
+        for (const [ru, s] of Object.entries(TRIGGER_SLUGS)) {
+            if (!_slugTitleCache[s]) _slugTitleCache[s] = ru;
+        }
+    }
+    const ru = _slugTitleCache[slug];
+    if (ru) return (window.I18N && I18N.triggerLabel) ? I18N.triggerLabel(ru) : ru;
+    return String(slug).replace(/[-_]+/g, ' ');
+}
+
+// иконка + подпись для готового ключа
+function triggerChipInner(key, size = 20) {
+    const { emoji, name } = splitTrigger(key);
+    return triggerIconHtml(emoji, name, size) +
+        `<span class="trigger-chip-label">${escapeHtml(I18N.triggerLabel(name))}</span>`;
+}
+
+// файла нет — тихо подставляем эмодзи-заглушку
+document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.classList.contains('trigger-icon')) return;
+    const span = document.createElement('span');
+    span.className = 'trigger-icon trigger-icon--fallback';
+    span.textContent = img.dataset.emoji || '•';
+    img.replaceWith(span);
+}, true);
 
 let multiDeleteMode = false;
 let selectedEntries = [];
@@ -116,7 +258,7 @@ function renderTriggers() {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'trigger-chip' + (tempTriggers.includes(trig) ? ' active' : '');
-        chip.textContent = trig;
+        chip.innerHTML = triggerChipInner(trig, 18);
         
         chip.onclick = (e) => {
             e.preventDefault();
@@ -901,7 +1043,7 @@ function renderQuickTriggers() {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'trigger-chip' + (quickEntryTriggers.includes(trig) ? ' active' : '');
-        chip.textContent = trig;
+        chip.innerHTML = triggerChipInner(trig, 18);
 
         chip.onclick = (e) => {
             e.preventDefault();
@@ -1160,6 +1302,12 @@ function updateEditModeUI() {
 
     const toolbar = document.getElementById('entry-toolbar');
     if (toolbar) toolbar.classList.toggle('hidden', !isEditing);
+
+    // Просмотр → стрелка назад; редактирование → крестик + галочка
+    const backBtn = document.getElementById('entry-back-btn');
+    const editActions = document.getElementById('entry-edit-actions');
+    if (backBtn) backBtn.classList.toggle('hidden', isEditing);
+    if (editActions) editActions.classList.toggle('hidden', !isEditing);
 }
 
 function openEntryForm(entry = null, initialMood = null, initialTriggers = null) {
@@ -1567,7 +1715,7 @@ function renderEntries(force = false) {
         bannerHtml = `<span>${I18N.t('filter.tag')} <strong>${escapeHtml(activeTagFilter)}</strong></span><button class="clear-filter-btn" id="clear-tag-filter" title="${clearTitle}">✕</button>`;
     
     } else if (activeTriggerFilter) {
-        bannerHtml = `<span>${I18N.t('filter.trigger')} <strong>${escapeHtml(I18N.triggerLabel(activeTriggerFilter))}</strong></span><button class="clear-filter-btn" id="clear-trigger-filter" title="${clearTitle}">✕</button>`;
+        bannerHtml = `<span class="trigger-inline">${I18N.t('filter.trigger')} ${triggerChipInner(activeTriggerFilter, 18)}</span><button class="clear-filter-btn" id="clear-trigger-filter" title="${clearTitle}">✕</button>`;
     }
     if (bannerHtml) {
         const banner = document.createElement('div');
@@ -1606,6 +1754,16 @@ function renderEntries(force = false) {
     restoreScroll();
 }
 
+// === 👆 ТАП ПО ТРИГГЕРАМ КАРТОЧКИ ===
+async function openEntryTriggers(entryId) {
+    const entry = diaryEntries.find(x => String(x.id) === String(entryId));
+    if (!entry) return;
+    if (!await showConfirm(I18N.t('trig.openConfirm'))) return;
+    openEntryForm(entry);
+    enterEditMode();
+    openTriggersModal('edit');
+}
+
 function buildEntryCard(entry) {
     const card = document.createElement('div');
     card.className = 'entry-card';
@@ -1625,8 +1783,8 @@ function buildEntryCard(entry) {
         ? `<div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">${entry.tags.map(t => `<span style="font-size:0.75em; background:var(--mood-btn-bg); padding:2px 8px; border-radius:10px; color:var(--accent-ink, var(--accent-color));">${escapeHtml(t)}</span>`).join('')}</div>`
         : '';
     const triggersHtml = (entry.triggers && entry.triggers.length)
-        ? `<div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">${entry.triggers.map(t => `<span class="entry-trigger-chip ${level ? 'trigger-level-' + level : ''}">${escapeHtml(I18N.triggerLabel(t))}</span>`).join('')}</div>`
-        : '';
+    ? `<div class="entry-triggers-row" data-entry-id="${entry.id}">${entry.triggers.map(t => `<span class="entry-trigger-chip ${level ? 'trigger-level-' + level : ''}">${triggerChipInner(t, 16)}</span>`).join('')}</div>`
+    : '';
     const plain = getPlainTextFromHTML(entry.content).replace(/#[a-zA-Zа-яА-ЯёЁ0-9_]+/g, '').trim();
     const preview = plain.length > 120 ? plain.substring(0, 120) + '...' : plain;
 
@@ -2022,6 +2180,8 @@ function renderDayEntries(dateStr) {
 
         const entryId = card.dataset.entryId;
         if (!entryId) return;
+        const trigRow = e.target.closest('.entry-triggers-row');
+        if (trigRow) { openEntryTriggers(entryId); return; }
 
         // Находим запись по id
         const entry = diaryEntries.find(en => String(en.id) === String(entryId));
@@ -2924,7 +3084,7 @@ function renderBestStreak() {
         if (e.triggers) e.triggers.forEach(t => allTriggers.add(t));
     }));
     const triggersHtml = allTriggers.size
-        ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:15px; justify-content:center;">${Array.from(allTriggers).map(t => `<span class="entry-trigger-chip trigger-level-4">${escapeHtml(I18N.triggerLabel(t))}</span>`).join('')}</div>`
+        ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:15px; justify-content:center;">${Array.from(allTriggers).map(t => `<span class="entry-trigger-chip trigger-level-4">${triggerChipInner(t, 16)}</span>`).join('')}</div>`
         : '';
 
     const dot = (mood, color) => `
@@ -3076,7 +3236,7 @@ function renderDeepStats() {
         if (!list.length) return '';
         const rows = list.map(t => `
             <div style="display:flex; justify-content:space-between; margin-bottom:4px; align-items:center;">
-                <span style="font-size:0.9em; font-weight:500;">${escapeHtml(I18N.triggerLabel(t.trigger))}</span>
+                <span class="trigger-inline" style="font-size:0.9em; font-weight:500;">${triggerChipInner(t.trigger, 18)}</span>
                 <span style="font-size:0.9em; color:${accent}; font-weight:600; display:flex; align-items:center; gap:4px;">
                     ${getMoodSvg(t.emoji, 16)} ${t.avgScore.toFixed(1)}
                 </span>
@@ -3404,7 +3564,7 @@ function renderAllTriggersList() {
             <div class="trigger-list-row" data-trigger="${escapeHtml(t.trigger)}">
                 <div style="display:flex; align-items:center;">
                     <div class="trigger-list-indicator ${levelClass}"></div>
-                    <span class="trigger-list-name">${escapeHtml(I18N.triggerLabel(t.trigger))}</span>
+                    <span class="trigger-list-name">${triggerChipInner(t.trigger, 18)}</span>
                 </div>
                 <div style="display:flex; align-items:center;">
                     <span class="trigger-list-count">${I18N.plural(t.count, 'unit.entry')}</span>
@@ -3769,6 +3929,8 @@ function clearMoodFilter() { activeMoodFilter = null; renderEntries(); }
         if (lpFired) { lpFired = false; return; }
         const id = card.dataset.entryId;
         if (multiDeleteMode) { toggleEntrySelection(id); return; }
+        const trigRow = e.target.closest('.entry-triggers-row');
+        if (trigRow) { openEntryTriggers(trigRow.dataset.entryId); return; }
         const entry = diaryEntries.find(x => String(x.id) === String(id));
         if (entry) openEntryForm(entry);
     });
@@ -4823,6 +4985,7 @@ if (entryNextBtn) entryNextBtn.onclick = () => navigateEntry(1);
 
 // ✏️ — вход в редактирование существующей записи
 document.getElementById('edit-mode-btn').onclick = enterEditMode;
+document.getElementById('entry-back-btn').onclick = closeEntryForm;
 
 // 🗑️ — удаление существующей записи
 document.getElementById('header-delete-btn').onclick = handleDeleteClick;
@@ -5033,7 +5196,7 @@ document.getElementById('toolbar-templates-btn').onclick = () => {
 document.getElementById('toolbar-triggers-btn').onclick = () => {
     document.querySelectorAll('.toolbar-btn').forEach(b => b.classList.remove('active'));
     document.getElementById('toolbar-triggers-btn').classList.add('active');
-    openTriggersModal();
+    openTriggersModal('edit');   // ← режим редактирования: подхватываем tempTriggers
 };
 
 
@@ -5345,7 +5508,7 @@ function renderMonthInsights() {
         const plainText = getPlainTextFromHTML(mainEntry.content);
         const preview = plainText.length > 80 ? plainText.substring(0, 80) + '...' : plainText;
         const triggersHtml = (mainEntry.triggers && mainEntry.triggers.length)
-            ? `<div class="insight-triggers">${mainEntry.triggers.map(t => `<span class="insight-trigger-chip">${escapeHtml(I18N.triggerLabel(t))}</span>`).join('')}</div>`
+            ? `<div class="insight-triggers">${mainEntry.triggers.map(t => `<span class="insight-trigger-chip">${triggerChipInner(t, 14)}</span>`).join('')}</div>`
             : '';
         const dateStr = I18N.fmtDate(new Date(data.date + 'T12:00:00'), { day: 'numeric', month: 'long' });
         const label = I18N.t(isBest ? 'calendar.bestDay' : 'calendar.worstDay');
@@ -6167,26 +6330,58 @@ document.addEventListener('click', (e) => {
 const TRIGGER_CATALOG_KEY = 'my_web_diary_trigger_catalog_v1';
 const CUSTOM_TRIGGERS_KEY = 'my_web_diary_custom_triggers_v1'; // legacy: миграция
 
+const SEEDED_TRIGGERS_KEY = 'ds_seeded_triggers_v1';
+
+// Досевает новые встроенные триггеры, не воскрешая удалённые пользователем
+function syncBuiltinTriggers(groups) {
+    let seeded;
+    try { seeded = new Set(JSON.parse(localStorage.getItem(SEEDED_TRIGGERS_KEY) || '[]')); }
+    catch { seeded = new Set(); }
+
+    TRIGGER_GROUPS.forEach(seed => {
+        let g = groups.find(x => x.id === seed.id);
+        if (!g) {
+            g = { id: seed.id, name: seed.name, icon: seed.icon, triggers: [] };
+            groups.push(g);
+        }
+        seed.triggers.forEach((t, i) => {
+            const id = 'b_' + seed.id + '_' + i;
+            if (seeded.has(id)) return;          // уже выдавали — не возвращаем
+            seeded.add(id);
+            if (!g.triggers.some(x => x.id === id || x.name === t.name)) {
+                g.triggers.push({ id, name: t.name, icon: t.icon });
+            }
+        });
+    });
+
+    try { localStorage.setItem(SEEDED_TRIGGERS_KEY, JSON.stringify([...seeded])); } catch {}
+}
+
 function loadTriggerCatalog() {
+    let groups = null;
     try {
         const raw = JSON.parse(localStorage.getItem(TRIGGER_CATALOG_KEY));
-        if (Array.isArray(raw) && raw.length) return raw;
+        if (Array.isArray(raw) && raw.length) groups = raw;
     } catch (e) { /* повреждённые данные — пересоздаём */ }
-    // Первый запуск: сид из встроенных групп
-    const groups = TRIGGER_GROUPS.map(g => ({
-        id: g.id, name: g.name, icon: g.icon,
-        triggers: g.triggers.map((t, i) => ({ id: 'b_' + g.id + '_' + i, name: t.name, icon: t.icon }))
-    }));
-    // Миграция ранее созданных кастомных триггеров
-    try {
-        const old = JSON.parse(localStorage.getItem(CUSTOM_TRIGGERS_KEY)) || [];
-        if (Array.isArray(old)) {
-            old.forEach((c, i) => {
-                const g = groups.find(x => x.id === c.group);
-                if (g && c.name && c.icon) g.triggers.push({ id: 'c_' + Date.now().toString(36) + '_' + i, name: c.name, icon: c.icon });
-            });
-        }
-    } catch (e) { /* нет legacy-данных — ок */ }
+
+    if (!groups) {
+        groups = TRIGGER_GROUPS.map(g => ({
+            id: g.id, name: g.name, icon: g.icon,
+            triggers: g.triggers.map((t, i) => ({ id: 'b_' + g.id + '_' + i, name: t.name, icon: t.icon }))
+        }));
+        // legacy-миграция только при первом создании
+        try {
+            const old = JSON.parse(localStorage.getItem(CUSTOM_TRIGGERS_KEY)) || [];
+            if (Array.isArray(old)) {
+                old.forEach((c, i) => {
+                    const g = groups.find(x => x.id === c.group);
+                    if (g && c.name && c.icon) g.triggers.push({ id: 'c_' + Date.now().toString(36) + '_' + i, name: c.name, icon: c.icon });
+                });
+            }
+        } catch (e) { /* нет legacy — ок */ }
+    }
+
+    syncBuiltinTriggers(groups);
     localStorage.setItem(TRIGGER_CATALOG_KEY, JSON.stringify(groups));
     return groups;
 }
@@ -6209,19 +6404,59 @@ let newTriggerDraft = { name: '', icon: null, group: null };
 let editingTriggerId = null;     // null = создание, id = редактирование
 let triggerActionsTarget = null;
 
-// Пул иконок: только НЕ занятые триггерами (12 новых + запас)
-const TRIGGER_ICON_POOL = [
-    '🔞','💦','🏆','🌈','🥂','💑','🖕','💻','💊','🔍','🍂','👄',
-    '❤️','🐶','🐱','☀️','🌧️','💼','🎵','✈️','🛒','💰','🧹','📱',
-    '☕','🍷','⚽','🎁','🌙','🔥','🎓','🏠','🚗','🌊','🍕','🍺',
-    '🎤','📷','🧠','💡','🛌','🤝','🧩','❓','💬','👎','👍','🟢',
-];
+
+// === 🗂️ БИБЛИОТЕКА SVG-ИКОНОК (сканируется при старте) ===
+let TRIGGER_ICON_LIBRARY = [];
+const TRIGGER_LIB_KEY = 'ds_trigger_icon_library_v1';
+
+async function loadTriggerIconLibrary() {
+    const set = new Set();
+
+    // 1. прошлый успешный скан — мгновенный старт
+    try { JSON.parse(localStorage.getItem(TRIGGER_LIB_KEY) || '[]').forEach(s => set.add(s)); } catch {}
+    // 2. встроенные слаги
+    Object.values(TRIGGER_SLUGS).forEach(s => set.add(s));
+    // 3. манифест triggers/index.json
+    try {
+        const r = await fetch('triggers/index.json', { cache: 'no-store' });
+        if (r.ok) {
+            const j = await r.json();
+            (Array.isArray(j) ? j : (j.icons || [])).forEach(s => set.add(String(s).replace(/\.svg$/i, '')));
+        }
+    } catch {}
+    // 4. автолистинг dev-сервера (python -m http.server / Live Server)
+    try {
+        const r = await fetch('triggers/', { cache: 'no-store' });
+        if (r.ok) {
+            const html = await r.text();
+            const re = /href="([^"?#]+\.svg)"/gi;
+            let m;
+            while ((m = re.exec(html))) {
+                set.add(decodeURIComponent(m[1]).split('/').pop().replace(/\.svg$/i, ''));
+            }
+        }
+    } catch {}
+
+    // 5. оставляем только те файлы, что реально есть
+    const checked = await Promise.all([...set].map(slug => new Promise(res => {
+        const img = new Image();
+        img.onload = () => res(slug);
+        img.onerror = () => res(null);
+        img.src = TRIGGER_ICON_DIR + slug + '.svg';
+    })));
+
+    TRIGGER_ICON_LIBRARY = checked.filter(Boolean).filter(s => !TRIGGER_ICON_IGNORE.includes(s)).sort();
+    try { localStorage.setItem(TRIGGER_LIB_KEY, JSON.stringify(TRIGGER_ICON_LIBRARY)); } catch {}
+    return TRIGGER_ICON_LIBRARY;
+}
+
+// свободные иконки: всё из папки минус уже занятые триггерами
 function getAvailableIcons(exceptId = null) {
     const used = new Set();
     triggerCatalog.forEach(g => g.triggers.forEach(t => {
-        if (t.id !== exceptId) used.add(t.icon);
+        if (t.id !== exceptId) used.add(triggerIconSlug(t));
     }));
-    return TRIGGER_ICON_POOL.filter(ic => !used.has(ic));
+    return TRIGGER_ICON_LIBRARY.filter(s => !used.has(s));
 }
 
 function triggerKey(t) { return `${t.icon} ${t.name}`; }
@@ -6246,6 +6481,11 @@ function startNewEntryForDate(dateStr) {
 }
 
 function openTriggersModal(mode) {
+    // если режим не передан — определяем по контексту
+    if (!mode) {
+        const em = document.getElementById('entry-modal');
+        mode = (em && !em.classList.contains('hidden')) ? 'edit' : 'new';
+    }
     triggersModalMode = mode;
     triggersSelection = mode === 'edit' ? [...tempTriggers] : [];
     renderTriggersGroups();
@@ -6279,17 +6519,25 @@ function syncTriggersNav() {
 function renderTriggersGroups() {
     const box = document.getElementById('triggers-groups-container');
     if (!box) return;
+    const addLabel = escapeHtml(I18N.t('trig.add'));
     box.innerHTML = `<p class="triggers-hint">${I18N.t('trig.hint')}</p>` +
         triggerCatalog.map((g, gi) => `
         <section class="trigger-group">
             <h3 class="trigger-group-title"><span class="trigger-group-dot"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.4"/><circle cx="6" cy="6" r="2.8" fill="currentColor"/></svg></span>${I18N.t('trig.group.' + g.id)}</h3>
             <div class="triggers-grid">
-                ${g.triggers.map(t => {
+                ${g.triggers.map((t, ti) => {
                     const key = triggerKey(t);
                     const active = triggersSelection.includes(key) ? ' active' : '';
-                    return `<button type="button" class="trigger-chip${active}" data-id="${t.id}" data-trigger="${escapeHtml(key)}">${t.icon} ${escapeHtml(I18N.triggerLabel(t.name))}</button>`;
+                    return `<button type="button" class="trigger-chip${active}" data-id="${t.id}" data-trigger="${escapeHtml(key)}" style="animation-delay:${Math.min(ti, 14) * 18}ms">
+                        <span class="trigger-icon-ring">${triggerIconHtml(t.icon, t.name, 28)}</span>
+                        <span class="trigger-chip-label">${escapeHtml(I18N.triggerLabel(t.name))}</span>
+                    </button>`;
                 }).join('')}
-                ${gi === triggerCatalog.length - 1 ? `<button type="button" class="trigger-add-btn" title="${escapeHtml(I18N.t('trig.add'))}" aria-label="${escapeHtml(I18N.t('trig.add'))}">${NAV_ICONS.plus}</button>` : ''}
+                ${gi === triggerCatalog.length - 1 ? `
+                <button type="button" class="trigger-add-btn" title="${addLabel}" aria-label="${addLabel}">
+                    <span class="trigger-icon-ring">${NAV_ICONS.plus}</span>
+                    <span class="trigger-chip-label">${addLabel}</span>
+                </button>` : ''}
             </div>
         </section>`).join('');
 }
@@ -6367,7 +6615,7 @@ document.querySelector('#triggers-modal .modal-backdrop').onclick = closeTrigger
 // === 🗂️ КОНТЕКСТНОЕ МЕНЮ: ИЗМЕНИТЬ / УДАЛИТЬ ===
 function openTriggerActions(trigger) {
     triggerActionsTarget = trigger;
-    document.getElementById('trigger-actions-name').innerHTML = `${trigger.icon} ${escapeHtml(trigger.name)}`;
+    document.getElementById('trigger-actions-name').innerHTML = triggerIconHtml(trigger.icon, trigger.name, 22) + `<span>${escapeHtml(I18N.triggerLabel(trigger.name))}</span>`;
     document.getElementById('trigger-actions-modal').classList.remove('hidden');
 }
 function closeTriggerActions() {
@@ -6446,9 +6694,13 @@ function updatePickerRows() {
     const gVal = document.getElementById('picked-group-value');
     const iVal = document.getElementById('picked-icon-value');
     const g = triggerCatalog.find(x => x.id === newTriggerDraft.group);
-    gVal.textContent = g ? `${g.icon} ${I18N.t('trig.group.' + g.id)}` : I18N.t('trig.chooseGroup');
+        gVal.innerHTML = g
+        ? `${groupIconHtml(g.id, 18)}<span>${escapeHtml(I18N.t('trig.group.' + g.id))}</span>`
+        : escapeHtml(I18N.t('trig.chooseGroup'));
     gVal.classList.toggle('placeholder', !g);
-    iVal.textContent = newTriggerDraft.icon || I18N.t('trig.chooseIcon');
+    iVal.innerHTML = newTriggerDraft.icon
+        ? triggerIconHtml(newTriggerDraft.icon, newTriggerDraft.name || newTriggerDraft.icon, 20)
+        : escapeHtml(I18N.t('trig.chooseIcon'));
     iVal.classList.toggle('placeholder', !newTriggerDraft.icon);
 }
 
@@ -6468,7 +6720,7 @@ document.querySelector('#add-trigger-modal .modal-backdrop').onclick = closeAddT
 document.getElementById('pick-group-btn').onclick = () => {
     document.getElementById('group-pick-list').innerHTML = triggerCatalog.map(g => `
         <button type="button" class="group-pick-row" data-group="${g.id}">
-            <span class="group-pick-icon">${g.icon}</span>${I18N.t('trig.group.' + g.id)}
+            <span class="group-pick-icon">${groupIconHtml(g.id, 22)}</span>${I18N.t('trig.group.' + g.id)}
         </button>
     `).join('');
     document.getElementById('group-pick-modal').classList.remove('hidden');
@@ -6485,11 +6737,15 @@ document.getElementById('close-group-pick-btn').onclick = () => document.getElem
 document.querySelector('#group-pick-modal .modal-backdrop').onclick = () => document.getElementById('group-pick-modal').classList.add('hidden');
 
 // Подмодалка: выбор иконки (только свободные + своя при редактировании)
-document.getElementById('pick-icon-btn').onclick = () => {
+document.getElementById('pick-icon-btn').onclick = async () => {
+    if (!TRIGGER_ICON_LIBRARY.length) await loadTriggerIconLibrary();
     const icons = getAvailableIcons(editingTriggerId);
     document.getElementById('icon-pick-grid').innerHTML = icons.length
-        ? icons.map(ic => `<button type="button" class="icon-pick-item" data-icon="${ic}">${ic}</button>`).join('')
-            : `<p class="icon-pick-empty">${I18N.t('trig.iconsExhausted1')}<br>${I18N.t('trig.iconsExhausted2')}</p>`;
+        ? icons.map(slug => `
+            <button type="button" class="icon-pick-item" data-icon="${slug}" title="${escapeHtml(triggerTitleBySlug(slug))}" aria-label="${escapeHtml(triggerTitleBySlug(slug))}">
+                <span class="icon-pick-ring">${triggerIconHtml(slug, slug, 26)}</span>
+            </button>`).join('')
+        : `<p class="icon-pick-empty">${I18N.t('trig.iconsExhausted1')}<br>${I18N.t('trig.iconsExhausted2')}</p>`;
     document.getElementById('icon-pick-modal').classList.remove('hidden');
 };
 document.getElementById('icon-pick-grid').addEventListener('click', (e) => {
@@ -7220,6 +7476,7 @@ async function initApp() {
         return;
     }
     preloadMoodImages();
+    loadTriggerIconLibrary();   // сканируем папку triggers/ в фоне
     loadTheme();
     updateSortButtons();
     await loadEntries();
@@ -7260,6 +7517,7 @@ async function initApp() {
         'icon-pin': NAV_ICONS.pin,
         'icon-achievements': NAV_ICONS.trophy,
         'icon-back-achievements': NAV_ICONS.back,
+        'icon-back-entry': NAV_ICONS.back,
     };
     Object.entries(iconMap).forEach(([id, svg]) => {
         const el = document.getElementById(id);

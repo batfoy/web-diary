@@ -296,6 +296,7 @@
             'chart.rangeTitle': '{from} – {to}',
             'deep.showTriggers': 'Показать триггеры',
             'deep.hideTriggers': 'Скрыть триггеры',
+            'trig.openConfirm': 'Открыть триггеры этой записи?',
         },
         en: {
             'app.brand': 'Daytone',
@@ -581,6 +582,8 @@
             'chart.rangeTitle': '{from} – {to}',
             'deep.showTriggers': 'Show triggers',
             'deep.hideTriggers': 'Hide triggers',
+            'trig.openConfirm': 'Open triggers for this entry?',
+            'расслабленность':'relaxation',
         }
 
     };

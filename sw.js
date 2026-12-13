@@ -94,6 +94,33 @@ self.addEventListener('activate', (event) => {
 
 // === FETCH: стратегия stale-while-revalidate ===
 self.addEventListener('fetch', (event) => {
+      // === 🖼️ ИКОНКИ ТРИГГЕРОВ: отдельный кэш, не ломает установку SW ===
+  const TRIGGER_CACHE = 'triggers-icons-v1';
+  const tUrl = new URL(event.request.url);
+  if (tUrl.origin === location.origin && tUrl.pathname.includes('/triggers/')) {
+    // манифест — всегда свежий (чтобы новые иконки появлялись сразу)
+    if (tUrl.pathname.endsWith('index.json')) {
+      event.respondWith(
+        fetch(event.request).then(res => {
+          const copy = res.clone();
+          caches.open(TRIGGER_CACHE).then(c => c.put(event.request, copy));
+          return res;
+        }).catch(() => caches.match(event.request))
+      );
+      return;
+    }
+    // svg — cache-first; 404 НЕ кэшируем, чтобы файл подхватился после добавления
+    event.respondWith(
+      caches.match(event.request).then(hit => hit || fetch(event.request).then(res => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(TRIGGER_CACHE).then(c => c.put(event.request, copy));
+        }
+        return res;
+      }))
+    );
+    return;
+  }
     if (event.request.method !== 'GET') return;
 
     const url = new URL(event.request.url);
