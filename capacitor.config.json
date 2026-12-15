@@ -1,0 +1,16 @@
+{
+  "appId": "app.daytone.diary",
+  "appName": "Daytone",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#0F7683"
+    }
+  }
+}

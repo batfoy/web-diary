@@ -55,8 +55,8 @@ let tempTriggers = [];
 const TRIGGER_GROUPS = [
     { id: 'emotions', name: 'Эмоции', icon: '😊', triggers: [
         { name: 'счастье', icon: '😊' }, { name: 'спокойствие', icon: '😌' },
-        { name: 'благодарность', icon: '🙏' }, { name: 'уверенность', icon: '💪' },
         { name: 'расслабленность', icon: '🛋️' },
+        { name: 'благодарность', icon: '🙏' }, { name: 'уверенность', icon: '💪' },
         { name: 'усталость', icon: '😴' }, { name: 'скука', icon: '🥱' },
         { name: 'волнение', icon: '😬' }, { name: 'грусть', icon: '😢' },
         { name: 'неуверенность', icon: '😕' }, { name: 'тревога', icon: '😰' },
@@ -810,17 +810,17 @@ async function migrateEntriesTags() {
 }
 
 // === 🔐 PIN-КОД ===
-function initPinProtection() {
-    const savedPin = localStorage.getItem(PIN_KEY);
-    
-    if (savedPin) {
-        // PIN установлен — просим ввести
-        showPinModal('enter');
-    }
-    // Если PIN не установлен — НЕ показываем модалку создания
-    // Пользователь сам создаст его через меню в гамбургере
-    
+async function initPinProtection() {
     updatePinMenuVisibility();
+    const savedPin = localStorage.getItem(PIN_KEY);
+    if (!savedPin) return;
+
+    const NB = window.NativeBridge;
+    if (NB && NB.enabled() && await NB.available()) {
+        const ok = await NB.verify(I18N.t('pin.biometricReason'));
+        if (ok) { isPinUnlocked = true; return; }
+    }
+    showPinModal('enter');
 }
 
 function showPinModal(mode) {
@@ -874,6 +874,7 @@ async function verifyPinInput() {
             pinSetupTemp = ''; pinSetupStage = null; isPinUnlocked = true;
             document.getElementById('pin-modal').classList.add('hidden');
             updatePinMenuVisibility();
+            renderBiometric();
             showToast(I18N.t('pin.set'), 'success');
         } else {
             subtitle.classList.add('error');
@@ -909,6 +910,8 @@ async function resetPin() {
     if (await showConfirm(I18N.t('pin.resetConfirm'))) {
         localStorage.removeItem(PIN_KEY);
         updatePinMenuVisibility();
+        if (window.NativeBridge) window.NativeBridge.setEnabled(false);
+        renderBiometric();
         showToast(I18N.t('pin.reset'), 'success');
     }
 }
@@ -1384,6 +1387,8 @@ function openEntryForm(entry = null, initialMood = null, initialTriggers = null)
 
     _entryBaselineSig = entry ? entrySignatureFromForm() : null;
 
+    renderEntryTriggersSummary();
+
     if (isEditing && !entry) {
         setTimeout(() => titleInput.focus(), 100);
     }
@@ -1764,6 +1769,30 @@ async function openEntryTriggers(entryId) {
     openTriggersModal('edit');
 }
 
+// === 🎯 ТРИГГЕРЫ ВНУТРИ ОТКРЫТОЙ ЗАПИСИ ===
+function renderEntryTriggersSummary() {
+    const box = document.getElementById('entry-triggers-summary');
+    if (!box) return;
+    const chips = document.getElementById('entry-triggers-chips');
+    const count = document.getElementById('entry-triggers-count');
+    const modal = document.getElementById('entry-modal');
+    const editing = !!(modal && modal.classList.contains('is-editing'));
+    const list = Array.isArray(tempTriggers) ? tempTriggers : [];
+
+    box.classList.toggle('is-editing', editing);
+    if (!list.length && !editing) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    if (count) count.textContent = list.length ? String(list.length) : '';
+    chips.innerHTML = list.length
+        ? list.map(t => `<span class="entry-trigger-chip">${triggerChipInner(t, 16)}</span>`).join('')
+        : `<span class="ets-empty">${I18N.t('editor.triggersEmpty')}</span>`;
+}
+
+document.getElementById('entry-triggers-edit').onclick = () => openTriggersModal('edit');
+document.getElementById('entry-triggers-chips').addEventListener('click', () => {
+    const modal = document.getElementById('entry-modal');
+    if (modal && modal.classList.contains('is-editing')) openTriggersModal('edit');
+});
 function buildEntryCard(entry) {
     const card = document.createElement('div');
     card.className = 'entry-card';
@@ -5130,12 +5159,15 @@ document.addEventListener('app:langchange', () => {
     const pin = document.getElementById('pin-modal');
     if (pin && !pin.classList.contains('hidden')) refreshPinTexts();
     const em = document.getElementById('entry-modal');
+            
     if (em && !em.classList.contains('hidden')) {
         const dd = document.getElementById('entry-date-display');
         if (dd && dd.dataset.date) document.getElementById('entry-date-text').textContent = formatPrettyDate(dd.dataset.date);
+        renderEntryTriggersSummary();
     }
     const bgGrid = document.getElementById('bg-options-grid');
     if (bgGrid && bgGrid.childElementCount) renderBgOptions();
+    
 });
 
 document.addEventListener('app:langchange', () => {
@@ -6357,6 +6389,29 @@ function syncBuiltinTriggers(groups) {
     try { localStorage.setItem(SEEDED_TRIGGERS_KEY, JSON.stringify([...seeded])); } catch {}
 }
 
+// Приводит сохранённый каталог к порядку TRIGGER_GROUPS (id = позиция в сиде)
+function orderBuiltinTriggers(groups) {
+    TRIGGER_GROUPS.forEach(seed => {
+        let g = groups.find(x => x.id === seed.id);
+        if (!g) { g = { id: seed.id, name: seed.name, icon: seed.icon, triggers: [] }; groups.push(g); }
+        const byName = new Map(g.triggers.map(t => [t.name, t]));
+        const ordered = [];
+        seed.triggers.forEach((t, i) => {
+            let found = byName.get(t.name);
+            // разовый досев нового встроенного триггера
+            if (!found && seed.id === 'emotions' && t.name === 'расслабленность') {
+                found = { name: t.name, icon: t.icon };
+            }
+            if (!found) return;                       // удалённые не воскрешаем
+            found.id = 'b_' + seed.id + '_' + i;
+            found.icon = t.icon;
+            ordered.push(found);
+            byName.delete(t.name);
+        });
+        g.triggers = ordered.concat([...byName.values()]);   // кастомные — в конец
+    });
+}
+
 function loadTriggerCatalog() {
     let groups = null;
     try {
@@ -6369,22 +6424,21 @@ function loadTriggerCatalog() {
             id: g.id, name: g.name, icon: g.icon,
             triggers: g.triggers.map((t, i) => ({ id: 'b_' + g.id + '_' + i, name: t.name, icon: t.icon }))
         }));
-        // legacy-миграция только при первом создании
         try {
             const old = JSON.parse(localStorage.getItem(CUSTOM_TRIGGERS_KEY)) || [];
-            if (Array.isArray(old)) {
-                old.forEach((c, i) => {
-                    const g = groups.find(x => x.id === c.group);
-                    if (g && c.name && c.icon) g.triggers.push({ id: 'c_' + Date.now().toString(36) + '_' + i, name: c.name, icon: c.icon });
-                });
-            }
-        } catch (e) { /* нет legacy — ок */ }
+            if (Array.isArray(old)) old.forEach((c, i) => {
+                const g = groups.find(x => x.id === c.group);
+                if (g && c.name && c.icon) g.triggers.push({ id: 'c_' + Date.now().toString(36) + '_' + i, name: c.name, icon: c.icon });
+            });
+        } catch (e) {}
     }
 
-    syncBuiltinTriggers(groups);
+    orderBuiltinTriggers(groups);
     localStorage.setItem(TRIGGER_CATALOG_KEY, JSON.stringify(groups));
     return groups;
 }
+
+
 let triggerCatalog = loadTriggerCatalog();
 function saveTriggerCatalog() {
     localStorage.setItem(TRIGGER_CATALOG_KEY, JSON.stringify(triggerCatalog));
@@ -6607,6 +6661,7 @@ document.getElementById('triggers-save-btn').onclick = () => {
     } else {
         tempTriggers = [...triggersSelection];
         closeTriggersModal();
+        renderEntryTriggersSummary();
         onEntryFieldInput();
     }
 };
@@ -7518,6 +7573,7 @@ async function initApp() {
         'icon-achievements': NAV_ICONS.trophy,
         'icon-back-achievements': NAV_ICONS.back,
         'icon-back-entry': NAV_ICONS.back,
+        'icon-back-cloud': NAV_ICONS.back,
     };
     Object.entries(iconMap).forEach(([id, svg]) => {
         const el = document.getElementById(id);
@@ -7560,8 +7616,15 @@ initApp();
     const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
     const $ = id => document.getElementById(id);
 
+    const storedNotif = read(KEYS.notif, {});
     const state = {
-        notif: Object.assign({ enabled: false, time: '20:00', days: [1, 2, 3, 4, 5, 6, 0] }, read(KEYS.notif, {})),
+        notif: {
+            enabled: !!storedNotif.enabled,
+            time: storedNotif.time || '20:00',
+            days: Array.isArray(storedNotif.days) && storedNotif.days.length ? storedNotif.days : [1,2,3,4,5,6,0],
+            weekly: Object.assign({ enabled: false, time: '19:00', weekday: 1 }, storedNotif.weekly || {}),
+            monthly: Object.assign({ enabled: false, time: '19:00', day: 1 }, storedNotif.monthly || {})
+        },
         triggers: read(KEYS.triggers, true),
         lang: read(KEYS.lang, 'ru')
     };
@@ -7592,7 +7655,9 @@ initApp();
     const MAX_TIMEOUT = 2147483647;
     const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
     const DAY_KEY = { 1: 'day.mon', 2: 'day.tue', 3: 'day.wed', 4: 'day.thu', 5: 'day.fri', 6: 'day.sat', 0: 'day.sun' };
-    const NOTIF_ID_BASE = 4100;
+    const NOTIF_ID_BASE = 4100;   // daily: 4101..4107
+    const WEEKLY_ID = 4110;
+    const MONTHLY_ID = 4120;
 
     function permState() {
         if (isNative) return nativePerm;
@@ -7619,75 +7684,137 @@ initApp();
         try { return (await Notification.requestPermission()) === 'granted'; } catch { return false; }
     }
 
-    function nextOccurrence() {
-        if (!state.notif.days.length) return null;
-        const [h, m] = String(state.notif.time || '20:00').split(':').map(Number);
+    function splitTime(v, fb) { const [h, m] = String(v || fb).split(':').map(Number); return [h || 0, m || 0]; }
+    function monthDayClamped(y, m, day) { return Math.min(day, new Date(y, m + 1, 0).getDate()); }
+
+    function nextDaily() {
+        if (!state.notif.enabled || !state.notif.days.length) return null;
+        const [h, m] = splitTime(state.notif.time, '20:00');
         const now = new Date();
         for (let i = 0; i < 9; i++) {
-            const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h || 0, m || 0, 0, 0);
-            if (d.getTime() <= now.getTime()) continue;
-            if (!state.notif.days.includes(d.getDay())) continue;
-            return d;
+            const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, m, 0, 0);
+            if (d <= now || !state.notif.days.includes(d.getDay())) continue;
+            return { kind: 'daily', at: d };
         }
         return null;
     }
-
-    function notifPayload() {
-        return { title: t('app.brand'), body: t('notif.heroTitle') };
+    function nextWeekly() {
+        const w = state.notif.weekly;
+        if (!w.enabled) return null;
+        const [h, m] = splitTime(w.time, '19:00');
+        const now = new Date();
+        for (let i = 0; i < 9; i++) {
+            const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, h, m, 0, 0);
+            if (d <= now || d.getDay() !== Number(w.weekday)) continue;
+            return { kind: 'weekly', at: d };
+        }
+        return null;
+    }
+    function nextMonthly() {
+        const mo = state.notif.monthly;
+        if (!mo.enabled) return null;
+        const [h, m] = splitTime(mo.time, '19:00');
+        const now = new Date();
+        for (let i = 0; i < 3; i++) {
+            const base = new Date(now.getFullYear(), now.getMonth() + i, 1);
+            const day = monthDayClamped(base.getFullYear(), base.getMonth(), Number(mo.day) || 1);
+            const d = new Date(base.getFullYear(), base.getMonth(), day, h, m, 0, 0);
+            if (d <= now) continue;
+            return { kind: 'monthly', at: d };
+        }
+        return null;
+    }
+    function nextAny() {
+        return [nextDaily(), nextWeekly(), nextMonthly()].filter(Boolean).sort((a, b) => a.at - b.at)[0] || null;
     }
 
-    async function pushNow() {
-        const { title, body } = notifPayload();
+    function reportStats(days) {
+        const end = Date.now(), start = end - days * 86400000;
+        let count = 0; const scores = [];
+        if (typeof getDayIndex === 'function') {
+            getDayIndex().forEach((arr, key) => {
+                const t = new Date(key + 'T12:00:00').getTime();
+                if (t < start || t > end) return;
+                count += arr.length;
+                const s = calculateSmartDayScore(arr);
+                if (s !== null) scores.push(s);
+            });
+        }
+        return { count, days: scores.length, avg: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null };
+    }
+    function payloadFor(kind) {
+        if (kind === 'daily') return { title: t('app.brand'), body: t('notif.heroTitle') };
+        const r = reportStats(kind === 'weekly' ? 7 : 30);
+        return {
+            title: t(kind === 'weekly' ? 'notif.weeklyTitle' : 'notif.monthlyTitle'),
+            body: r.count
+                ? t('notif.reportBody', { n: r.count, d: r.days, avg: r.avg !== null ? r.avg.toFixed(1) : '—' })
+                : t('notif.reportEmpty')
+        };
+    }
+
+    async function pushPayload(p) {
         if (isNative) {
             try {
-                await Native.schedule({ notifications: [{ id: NOTIF_ID_BASE, title, body, schedule: { at: new Date(Date.now() + 1200) }, extra: { route: 'quick-entry' } }] });
+                await Native.schedule({ notifications: [{ id: NOTIF_ID_BASE + 30, title: p.title, body: p.body, schedule: { at: new Date(Date.now() + 1200) }, extra: { route: 'report' } }] });
                 return true;
             } catch { return false; }
         }
-        const options = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'diary-daily-reminder', renotify: true, data: { url: './index.html' } };
+        const options = { body: p.body, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'diary-report', renotify: true, data: { url: './index.html' } };
         try {
             if ('serviceWorker' in navigator) {
                 const reg = await navigator.serviceWorker.getRegistration();
-                if (reg && typeof reg.showNotification === 'function' && Notification.permission === 'granted') {
-                    await reg.showNotification(title, options);
-                    return true;
-                }
+                if (reg && reg.showNotification && Notification.permission === 'granted') { await reg.showNotification(p.title, options); return true; }
             }
             if ('Notification' in window && Notification.permission === 'granted') {
-                const n = new Notification(title, options);
+                const n = new Notification(p.title, options);
                 n.onclick = () => { window.focus(); n.close(); };
                 return true;
             }
         } catch {}
         return false;
     }
+    async function pushNow() { return pushPayload(payloadFor('daily')); }
 
     async function syncSchedule() {
         if (webTimer) { clearTimeout(webTimer); webTimer = null; }
         if (isNative) {
             try {
                 const pending = await Native.getPending();
-                const mine = (pending.notifications || []).filter(n => n.id >= NOTIF_ID_BASE && n.id < NOTIF_ID_BASE + 10);
+                const mine = (pending.notifications || []).filter(n => n.id >= NOTIF_ID_BASE && n.id < NOTIF_ID_BASE + 40);
                 if (mine.length) await Native.cancel({ notifications: mine.map(n => ({ id: n.id })) });
-                if (!state.notif.enabled || permState() !== 'granted') return;
-                const [hour, minute] = String(state.notif.time || '20:00').split(':').map(Number);
-                const { title, body } = notifPayload();
-                const notifications = state.notif.days.map(day => ({
-                    id: NOTIF_ID_BASE + day + 1,
-                    title, body,
-                    schedule: { on: { weekday: day + 1, hour: hour || 0, minute: minute || 0 }, allowWhileIdle: true },
-                    extra: { route: 'quick-entry' }
-                }));
-                if (notifications.length) await Native.schedule({ notifications });
+                if (permState() !== 'granted') return;
+                const list = [];
+                if (state.notif.enabled) {
+                    const [hour, minute] = splitTime(state.notif.time, '20:00');
+                    const p = payloadFor('daily');
+                    state.notif.days.forEach(day => list.push({
+                        id: NOTIF_ID_BASE + day + 1, title: p.title, body: p.body,
+                        schedule: { on: { weekday: day + 1, hour, minute }, allowWhileIdle: true }, extra: { route: 'daily' }
+                    }));
+                }
+                if (state.notif.weekly.enabled) {
+                    const [hour, minute] = splitTime(state.notif.weekly.time, '19:00');
+                    const p = payloadFor('weekly');
+                    list.push({ id: WEEKLY_ID, title: p.title, body: p.body,
+                        schedule: { on: { weekday: Number(state.notif.weekly.weekday) + 1, hour, minute }, allowWhileIdle: true }, extra: { route: 'weekly' } });
+                }
+                if (state.notif.monthly.enabled) {
+                    const [hour, minute] = splitTime(state.notif.monthly.time, '19:00');
+                    const p = payloadFor('monthly');
+                    list.push({ id: MONTHLY_ID, title: p.title, body: p.body,
+                        schedule: { on: { day: Number(state.notif.monthly.day) || 1, hour, minute }, allowWhileIdle: true }, extra: { route: 'monthly' } });
+                }
+                if (list.length) await Native.schedule({ notifications: list });
             } catch (e) { console.warn('LocalNotifications schedule failed:', e); }
             return;
         }
-        if (!state.notif.enabled || permState() !== 'granted') return;
-        const next = nextOccurrence();
+        if (permState() !== 'granted') return;
+        const next = nextAny();
         if (!next) return;
-        const delay = next.getTime() - Date.now();
+        const delay = next.at.getTime() - Date.now();
         if (delay > MAX_TIMEOUT) { webTimer = setTimeout(syncSchedule, MAX_TIMEOUT); return; }
-        webTimer = setTimeout(async () => { await pushNow(); syncSchedule(); renderNotifications(); }, delay);
+        webTimer = setTimeout(async () => { await pushPayload(payloadFor(next.kind)); syncSchedule(); renderNotifications(); }, delay);
     }
 
     function saveNotif() {
@@ -7746,12 +7873,37 @@ initApp();
         if (nextSub) {
             if (!state.notif.enabled) nextSub.textContent = t('common.off');
             else {
-                const next = nextOccurrence();
+                const next = nextDaily();
                 nextSub.textContent = next
-                    ? `${t('notif.next')} · ${window.I18N.fmtDate(next, { day: 'numeric', month: 'short' })}, ${state.notif.time}`
+                    ? `${t('notif.next')} · ${window.I18N.fmtDate(next.at, { day: 'numeric', month: 'short' })}, ${state.notif.time}`
                     : t('notif.pickDay');
             }
         }
+
+        const w = state.notif.weekly, mo = state.notif.monthly;
+        const wDay = $('notif-weekly-day');
+        if (wDay && !wDay.childElementCount) {
+            DAY_ORDER.forEach(d => {
+                const o = document.createElement('option');
+                o.value = String(d); o.textContent = t(DAY_KEY[d]);
+                wDay.appendChild(o);
+            });
+        }
+        if (wDay) { wDay.value = String(w.weekday); [...wDay.options].forEach(o => o.textContent = t(DAY_KEY[Number(o.value)])); }
+        const mDay = $('notif-monthly-day');
+        if (mDay && !mDay.childElementCount) {
+            for (let d = 1; d <= 31; d++) { const o = document.createElement('option'); o.value = String(d); o.textContent = String(d); mDay.appendChild(o); }
+        }
+        if (mDay) mDay.value = String(mo.day);
+        const wt = $('notif-weekly-toggle'); if (wt) wt.checked = !!w.enabled;
+        const mt = $('notif-monthly-toggle'); if (mt) mt.checked = !!mo.enabled;
+        const wtime = $('notif-weekly-time'); if (wtime && wtime.value !== w.time) wtime.value = w.time;
+        const mtime = $('notif-monthly-time'); if (mtime && mtime.value !== mo.time) mtime.value = mo.time;
+        const nw = nextWeekly(), nm = nextMonthly();
+        const ws = $('notif-weekly-sub');
+        if (ws) ws.textContent = w.enabled && nw ? `${t('notif.next')} · ${window.I18N.fmtDate(nw.at, { day: 'numeric', month: 'short' })}, ${w.time}` : t('notif.weeklySub');
+        const ms = $('notif-monthly-sub');
+        if (ms) ms.textContent = mo.enabled && nm ? `${t('notif.next')} · ${window.I18N.fmtDate(nm.at, { day: 'numeric', month: 'short' })}, ${mo.time}` : t('notif.monthlySub');
 
         const bridge = $('notif-bridge');
         const bTitle = $('notif-engine-title');
@@ -7875,6 +8027,32 @@ initApp();
             window.showToast(ok ? t('notif.testSent') : t('notif.unsupported'), ok ? 'success' : 'error');
         }
     });
+        const bindReport = (toggleId, timeId, selectId, key, field) => {
+        const tg = $(toggleId), ti = $(timeId), sel = $(selectId);
+        if (tg) tg.addEventListener('change', async () => {
+            if (tg.checked && permState() !== 'granted') {
+                const ok = await ensurePermission();
+                if (!ok) { tg.checked = false; state.notif[key].enabled = false; saveNotif(); window.showToast(t('notif.allowFirst'), 'error'); return; }
+            }
+            state.notif[key].enabled = tg.checked; saveNotif();
+        });
+        if (ti) ti.addEventListener('change', () => { state.notif[key].time = ti.value || '19:00'; saveNotif(); });
+        if (sel) sel.addEventListener('change', () => { state.notif[key][field] = Number(sel.value); saveNotif(); });
+    };
+    bindReport('notif-weekly-toggle', 'notif-weekly-time', 'notif-weekly-day', 'weekly', 'weekday');
+    bindReport('notif-monthly-toggle', 'notif-monthly-time', 'notif-monthly-day', 'monthly', 'day');
+
+    const sendReport = async (kind) => {
+        if (permState() !== 'granted') {
+            const ok = await ensurePermission();
+            if (!ok) { window.showToast(t('notif.allowFirst'), 'error'); return; }
+            syncSchedule();
+        }
+        const ok = await pushPayload(payloadFor(kind));
+        window.showToast(ok ? t('notif.reportSent') : t('notif.unsupported'), ok ? 'success' : 'error');
+    };
+    bind('notif-test-weekly', () => sendReport('weekly'));
+    bind('notif-test-monthly', () => sendReport('monthly'));
 
     document.querySelectorAll('.lang-row').forEach(row => {
         row.setAttribute('role', 'option');
@@ -7905,62 +8083,148 @@ initApp();
 
 
     // В обработчике toolbar-templates-btn:
-document.getElementById('toolbar-templates-btn').addEventListener('click', () => {
-    // Снять active со всех
-    document.querySelectorAll('.toolbar-btn').forEach(b => b.classList.remove('active'));
-    // Поставить active на себя
-    document.getElementById('toolbar-templates-btn').classList.add('active');
-    // Открыть модалку
-    openTemplatesModal();
-});
+    document.getElementById('toolbar-templates-btn').addEventListener('click', () => {
+        // Снять active со всех
+        document.querySelectorAll('.toolbar-btn').forEach(b => b.classList.remove('active'));
+        // Поставить active на себя
+        document.getElementById('toolbar-templates-btn').classList.add('active');
+        // Открыть модалку
+        openTemplatesModal();
+    });
 
 
 
 
     // === 👆 СВАЙП ВНИЗ ДЛЯ ЗАКРЫТИЯ СУБПАНЕЛЕЙ ТУЛБАРА ===
-(function initToolbarSwipeClose() {
-    const panels = document.querySelectorAll('.toolbar-subpanel');
-    const SWIPE_THRESHOLD = 60; // px, после которого закрываем
+    (function initToolbarSwipeClose() {
+        const panels = document.querySelectorAll('.toolbar-subpanel');
+        const SWIPE_THRESHOLD = 60; // px, после которого закрываем
 
-    panels.forEach(panel => {
-        let startY = 0;
-        let currentY = 0;
-        let tracking = false;
+        panels.forEach(panel => {
+            let startY = 0;
+            let currentY = 0;
+            let tracking = false;
 
-        panel.addEventListener('touchstart', (e) => {
-            if (!panel.classList.contains('hidden')) {
-                startY = e.touches[0].clientY;
-                currentY = startY;
-                tracking = true;
-            }
-        }, { passive: true });
+            panel.addEventListener('touchstart', (e) => {
+                if (!panel.classList.contains('hidden')) {
+                    startY = e.touches[0].clientY;
+                    currentY = startY;
+                    tracking = true;
+                }
+            }, { passive: true });
 
-        panel.addEventListener('touchmove', (e) => {
-            if (!tracking) return;
-            currentY = e.touches[0].clientY;
-            const delta = currentY - startY;
-            if (delta > 0) {
-                // Визуально тянем панель вниз
-                panel.style.transform = `translateY(${delta}px)`;
-                panel.style.opacity = String(Math.max(0.3, 1 - delta / 200));
-            }
-        }, { passive: true });
+            panel.addEventListener('touchmove', (e) => {
+                if (!tracking) return;
+                currentY = e.touches[0].clientY;
+                const delta = currentY - startY;
+                if (delta > 0) {
+                    // Визуально тянем панель вниз
+                    panel.style.transform = `translateY(${delta}px)`;
+                    panel.style.opacity = String(Math.max(0.3, 1 - delta / 200));
+                }
+            }, { passive: true });
 
-        panel.addEventListener('touchend', () => {
-            if (!tracking) return;
-            tracking = false;
-            const delta = currentY - startY;
-            panel.style.transform = '';
-            panel.style.opacity = '';
-            if (delta > SWIPE_THRESHOLD) {
-                closeToolbarPanel();
-            }
-        }, { passive: true });
+            panel.addEventListener('touchend', () => {
+                if (!tracking) return;
+                tracking = false;
+                const delta = currentY - startY;
+                panel.style.transform = '';
+                panel.style.opacity = '';
+                if (delta > SWIPE_THRESHOLD) {
+                    closeToolbarPanel();
+                }
+            }, { passive: true });
+        });
+    })();
+
+        // === ☁️ ОБЛАКО ===
+    const CB = window.CloudBackup;
+    function cloudStatus(msg, kind) {
+        const el = $('cloud-status');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.remove('is-error', 'is-ok');
+        if (kind) el.classList.add(kind === 'ok' ? 'is-ok' : 'is-error');
+    }
+    function renderCloud() {
+        if (!CB) return;
+        const c = CB.config();
+        const set = (id, v) => { const el = $(id); if (el && v !== undefined) el.value = v || ''; };
+        set('cloud-url', c.url); set('cloud-user', c.user); set('cloud-pass', c.pass); set('cloud-key', c.key);
+        cloudStatus(c.last ? t('cloud.last', { date: window.I18N.fmtDate(new Date(c.last), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }) : t('cloud.never'));
+        const sub = $('settings-cloud-sub');
+        if (sub) sub.textContent = c.last ? t('cloud.last', { date: window.I18N.fmtDate(new Date(c.last), { day: 'numeric', month: 'short' }) }) : t('sec.cloudSub');
+    }
+    function openCloud() {
+        close('settings-modal');
+        renderCloud();
+        open('cloud-modal');
+        window.I18N.applyStatic($('cloud-modal'));
+        document.body.classList.add('modal-lock');
+    }
+    function closeCloud() { close('cloud-modal'); open('settings-modal'); }
+    bind('settings-cloud-btn', openCloud);
+    bind('close-cloud-btn', closeCloud);
+    const cloudBackdrop = document.querySelector('#cloud-modal .modal-backdrop');
+    if (cloudBackdrop) cloudBackdrop.onclick = closeCloud;
+
+    bind('cloud-save-btn', () => {
+        if (!CB) return;
+        CB.save({
+            url: ($('cloud-url').value || '').trim(),
+            user: ($('cloud-user').value || '').trim(),
+            pass: $('cloud-pass').value || '',
+            key: $('cloud-key').value || '',
+            last: CB.config().last || null
+        });
+        renderCloud();
+        window.showToast(t('cloud.saved'), 'success');
     });
-})();
+
+    const cloudErr = (e) => ({ fill: 'cloud.fill', auth: 'cloud.errAuth', key: 'cloud.errKey', none: 'cloud.noBackup' }[e.message] || 'cloud.errNet');
+
+    bind('cloud-upload-btn', async () => {
+        if (!CB) return;
+        cloudStatus(t('cloud.working'));
+        try {
+            const n = await CB.upload(diaryEntries);
+            renderCloud();
+            cloudStatus(t('cloud.uploaded', { n }), 'ok');
+            window.showToast(t('cloud.uploaded', { n }), 'success');
+        } catch (e) { cloudStatus(t(cloudErr(e)), 'err'); }
+    });
+
+    bind('cloud-restore-btn', async () => {
+        if (!CB) return;
+        cloudStatus(t('cloud.working'));
+        try {
+            const remote = await CB.download();
+            const have = new Set(diaryEntries.map(e => String(e.id)));
+            let added = 0;
+            remote.forEach(e => {
+                if (!e || !e.id || !e.date || have.has(String(e.id))) return;
+                e.content = DOMPurify.sanitize(String(e.content || ''), SANITIZE_CONFIG);
+                if (!Array.isArray(e.tags)) e.tags = [];
+                if (!Array.isArray(e.triggers)) e.triggers = [];
+                diaryEntries.push(e); added++;
+            });
+            if (added) {
+                await saveAllToIndexedDB(diaryEntries);
+                scheduleRender('list', 'calendar', 'chart', 'progress', 'deep');
+            }
+            cloudStatus(t('cloud.restored', { n: added }), 'ok');
+            window.showToast(t('cloud.restored', { n: added }), 'success');
+        } catch (e) { cloudStatus(t(cloudErr(e)), 'err'); }
+    });
+
+    renderCloud();
 
     
-
+    // Подписи безопасности/облака живут вне data-i18n — обновляем их сами
+    document.addEventListener('app:langchange', () => {
+        renderBiometric();
+        renderCloud();
+    });
     // ---------- СТАРТ ----------
     const gearSlot = $('icon-settings');
     if (gearSlot) gearSlot.innerHTML = ICONS.gear;
@@ -7977,6 +8241,32 @@ document.getElementById('toolbar-templates-btn').addEventListener('click', () =>
         rescheduleNotifications: syncSchedule,
         openSettings
     };
+
+        // === 🔐 БИОМЕТРИЯ ===
+    async function renderBiometric() {
+        const tg = $('settings-biometric-toggle'), sub = $('settings-biometric-sub');
+        if (!tg) return;
+        const NB = window.NativeBridge;
+        const has = !!localStorage.getItem(PIN_KEY);
+        const avail = NB ? await NB.available() : false;
+        tg.checked = !!(NB && NB.enabled() && avail);
+        tg.disabled = !avail || !has;
+        if (sub) sub.textContent = !has ? t('sec.biometricNeedPin')
+            : !avail ? t('sec.biometricUnavailable')
+            : tg.checked ? t('sec.biometricOn') : t('sec.biometricSub');
+    }
+    const bioToggle = $('settings-biometric-toggle');
+    if (bioToggle) bioToggle.addEventListener('change', async () => {
+        const NB = window.NativeBridge;
+        if (!NB) { bioToggle.checked = false; return; }
+        if (bioToggle.checked) {
+            const ok = await NB.verify(t('pin.biometricReason'));
+            if (!ok) { bioToggle.checked = false; window.showToast(t('sec.biometricFailed'), 'error'); return; }
+            NB.setEnabled(true);
+        } else NB.setEnabled(false);
+        renderBiometric();
+    });
+    renderBiometric();
 
     renderSettingsSubs();
     renderLanguage();

@@ -5219,3 +5219,60 @@ body.theme-blue { --trigger-icon-filter: brightness(0) invert(0.92); }
     gap: 6px;
 }
 #picked-group-value .trigger-icon { width: 18px; height: 18px; }
+
+/* === 🎯 ТРИГГЕРЫ ВНИЗУ ЗАПИСИ === */
+.entry-triggers-summary {
+    flex-shrink: 0;
+    padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border-color);
+    background: var(--surface-variant);
+}
+.ets-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ets-title {
+    font-size: .7rem; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--text-muted); font-weight: 700;
+}
+.ets-count {
+    font-size: .68rem; font-weight: 700; color: var(--accent-ink, var(--accent-color));
+    background: var(--surface); border: 1px solid var(--border-color);
+    border-radius: 99px; padding: 1px 8px;
+}
+.ets-count:empty { display: none; }
+.ets-edit {
+    margin-left: auto; display: none; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 50%;
+    background: var(--surface); border: 1px solid var(--border-color);
+    color: var(--accent-ink, var(--accent-color)); cursor: pointer;
+    transition: border-color .18s, transform .15s;
+}
+.entry-triggers-summary.is-editing .ets-edit { display: inline-flex; }
+.ets-edit:hover { border-color: var(--accent-color); }
+.ets-edit:active { transform: scale(.92); }
+.ets-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.entry-triggers-summary.is-editing .ets-chips { cursor: pointer; }
+.ets-empty { font-size: .8em; color: var(--text-muted); font-style: italic; }
+
+/* === 🔔 ОТЧЁТЫ + 🔐 БЕЗОПАСНОСТЬ + ☁️ ОБЛАКО === */
+.ds-inline-select {
+    background: var(--surface); border: 1px solid var(--border-color);
+    border-radius: 9px; padding: 7px 9px; color: var(--text-color);
+    font: inherit; font-size: .85em; cursor: pointer; max-width: 140px;
+}
+.ds-cloud-body { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px calc(20px + env(safe-area-inset-bottom)); overflow-y: auto; }
+.ds-field { display: flex; flex-direction: column; gap: 5px; }
+.ds-field label { font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+.ds-field input {
+    background: var(--surface-variant); border: 1px solid var(--border-color);
+    border-radius: 10px; padding: 11px 13px; color: var(--text-color); font: inherit; font-size: .92em;
+}
+.ds-field input:focus { outline: none; border-color: var(--accent-color); }
+.ds-cloud-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ds-cloud-actions .wide { grid-column: 1 / -1; }
+.ds-cloud-status {
+    font-size: .8em; color: var(--text-muted); line-height: 1.5;
+    background: var(--surface-variant); border: 1px solid var(--border-color);
+    border-left: 3px solid var(--accent-color); border-radius: 10px; padding: 10px 12px;
+}
+.ds-cloud-status.is-error { border-left-color: var(--danger-color); color: var(--danger-color); }
+.ds-cloud-status.is-ok { border-left-color: #4caf50; }
+.ds-cloud-hint { font-size: .72em; color: var(--text-muted); line-height: 1.5; margin: 0; }
