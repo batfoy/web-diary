@@ -75,5 +75,5 @@ window.CloudBackup = (function () {
         return Array.isArray(payload.entries) ? payload.entries : [];
     }
 
-    return { config, save, ready, upload, download };
+    return { config, save, ready, upload, download, encrypt: pack, decrypt: unpack };
 })();

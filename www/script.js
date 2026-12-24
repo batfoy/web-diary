@@ -82,6 +82,12 @@ const TRIGGER_GROUPS = [
         { name: 'начинать рано', icon: '⏰' }, { name: 'составить список', icon: '📝' },
         { name: 'сконцентрироваться', icon: '🎯' }, { name: 'рассеянность', icon: '🌀' }
     ]}
+    ,{ id: 'other', name: 'Прочее', icon: '🧩', triggers: [
+        { name: 'ссора', icon: '⚡' },
+        { name: 'обида', icon: '💔' },
+        { name: 'новости', icon: '📰' },
+        { name: 'непредсказуемость', icon: '🎲' }
+    ]}
 ];
 // Плоский список — для совместимости со старой быстрой модалкой
 const AVAILABLE_TRIGGERS = TRIGGER_GROUPS.flatMap(g => g.triggers.map(t => `${t.icon} ${t.name}`));
@@ -95,7 +101,8 @@ const TRIGGER_GROUP_ICONS = {
     health:       'exercise',
     hobby:        'art',
     food:         'healthy-food',
-    productivity: 'focus'
+    productivity: 'focus',
+    other: 'unpredictability'
 };
 function groupIconHtml(groupId, size = 22) {
     const slug = TRIGGER_GROUP_ICONS[groupId] || 'focus';
@@ -144,6 +151,11 @@ const TRIGGER_SLUGS = {
     'сноуборд':'snowboarding','переменная облачность':'sun-cloud','солнечно':'sun-cloud',
     'ёлка':'tree','елка':'tree','дерево':'tree','видео':'video','ютуб':'video','youtube':'video',
     'ветер':'wind-svgrepo','ветрено':'wind-svgrepo','вино':'wine','работа':'work','упражнение':'exercise',
+    'ссора':'quarrel','ссоры':'quarrel','конфликт':'quarrel',
+     'обида':'resentment','обиды':'resentment',
+     'новости':'news',
+     'непредсказуемость':'unpredictability','неопределённость':'unpredictability','неопределенность':'unpredictability'
+    
     
 };
 
@@ -209,6 +221,41 @@ function triggerTitleBySlug(slug) {
     const ru = _slugTitleCache[slug];
     if (ru) return (window.I18N && I18N.triggerLabel) ? I18N.triggerLabel(ru) : ru;
     return String(slug).replace(/[-_]+/g, ' ');
+}
+
+// === 🖼️ КЭШ SVG-ИКОНОК ТРИГГЕРОВ ДЛЯ CANVAS ===
+const triggerIconImages = {};
+const _triggerIconPending = new Set();
+
+function triggerIconImage(slug) {
+    if (triggerIconImages[slug]) return triggerIconImages[slug];
+    if (_triggerIconPending.has(slug)) return null;
+    _triggerIconPending.add(slug);
+    const img = new Image();
+    img.onload = () => {
+        triggerIconImages[slug] = img;
+        _triggerIconPending.delete(slug);
+        const c = document.getElementById('trigger-chart');
+        if (c && !c.classList.contains('hidden') && typeof drawTriggerChart === 'function') {
+            drawTriggerChart(_lastTriggerChartData || []);
+        }
+    };
+    img.onerror = () => { _triggerIconPending.delete(slug); };
+    img.src = TRIGGER_ICON_DIR + slug + '.svg';
+    return null;
+}
+
+// Набор чипов одной строкой
+function triggerChipsHtml(keys, size = 16, cls = 'entry-trigger-chip') {
+    return (keys || []).map(k => `<span class="${cls}">${triggerChipInner(k, size)}</span>`).join('');
+}
+
+// Обрезка текста под ширину на canvas
+function fitCanvasText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let t = String(text);
+    while (t.length > 1 && ctx.measureText(t + '…').width > maxWidth) t = t.slice(0, -1);
+    return t + '…';
 }
 
 // иконка + подпись для готового ключа
@@ -763,19 +810,13 @@ function getEntryUpdatedTime(entry) {
         || 0;
 }
 
+function entrySortTime(entry) {
+    return activeSortMode === 'updated' ? getEntryUpdatedTime(entry) : getEntryCreatedTime(entry);
+}
+
 function sortEntriesForList(entries) {
-    const sorted = [...entries];
-
-    // Сначала сортируем по выбранному режиму (создание или изменение)
-    if (activeSortMode === 'updated') {
-        sorted.sort((a, b) => getEntryUpdatedTime(b) - getEntryUpdatedTime(a));
-    } else {
-        // По умолчанию — по дате создания
-        sorted.sort((a, b) => getEntryCreatedTime(b) - getEntryCreatedTime(a));
-    }
-
-
-    return sorted;
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    return [...entries].sort((a, b) => (entrySortTime(a) - entrySortTime(b)) * dir);
 }
 
 
@@ -833,6 +874,7 @@ function showPinModal(mode) {
     if (mode === 'enter') pinSetupStage = null;
     else if (mode === 'setup-new') pinSetupStage = 'enter-new';
     else if (mode === 'setup-confirm') pinSetupStage = 'confirm-new';
+    else if (mode === 'disable') pinSetupStage = 'disable-verify';
     refreshPinTexts();
     document.getElementById('pin-skip-btn').classList.toggle('hidden', pinSetupStage !== 'enter-new');
     modal.classList.remove('hidden');
@@ -847,6 +889,9 @@ function refreshPinTexts() {
     } else if (pinSetupStage === 'confirm-new') {
         title.textContent = I18N.t('pin.confirm');
         if (!sub.classList.contains('error')) sub.textContent = I18N.t('pin.confirmSub');
+    } else if (pinSetupStage === 'disable-verify') {
+        title.textContent = I18N.t('pin.disableTitle');
+        if (!sub.classList.contains('error')) sub.textContent = I18N.t('pin.disableSub');
     } else {
         title.textContent = I18N.t('pin.enter');
     }
@@ -859,12 +904,35 @@ function handlePinDelete() {
     const subtitle = document.getElementById('pin-subtitle');
     subtitle.classList.remove('error');
     subtitle.textContent = pinSetupStage === 'enter-new' ? I18N.t('pin.setupSub')
-        : pinSetupStage === 'confirm-new' ? I18N.t('pin.confirmSub') : '';
+        : pinSetupStage === 'confirm-new' ? I18N.t('pin.confirmSub')
+        : pinSetupStage === 'disable-verify' ? I18N.t('pin.disableSub') : '';
 }
 
 async function verifyPinInput() {
     const savedPin = localStorage.getItem(PIN_KEY);
     const subtitle = document.getElementById('pin-subtitle');
+    if (pinSetupStage === 'disable-verify') {
+        const inputHash = await hashPin(pinInputBuffer);
+        if (inputHash === savedPin || pinInputBuffer === savedPin) {
+            localStorage.removeItem(PIN_KEY);
+            if (window.NativeBridge) window.NativeBridge.setEnabled(false);
+            isPinUnlocked = true;
+            pinInputBuffer = '';
+            pinSetupStage = null;
+            document.getElementById('pin-modal').classList.add('hidden');
+            updatePinMenuVisibility();
+            if (window.DiarySettings && window.DiarySettings.refreshBiometric) window.DiarySettings.refreshBiometric();
+            showToast(I18N.t('pin.disabled'), 'success');
+        } else {
+            subtitle.classList.add('error');
+            subtitle.textContent = I18N.t('pin.wrong');
+            shakePinModal();
+            pinInputBuffer = '';
+            updatePinDots();
+            setTimeout(() => { subtitle.classList.remove('error'); refreshPinTexts(); }, 1500);
+        }
+        return;
+    }
     if (pinSetupStage === 'enter-new') {
         pinSetupTemp = pinInputBuffer;
         showPinModal('setup-confirm');
@@ -905,15 +973,26 @@ async function verifyPinInput() {
     }
 }
 
-async function resetPin() {
-    closeSidebar();
-    if (await showConfirm(I18N.t('pin.resetConfirm'))) {
-        localStorage.removeItem(PIN_KEY);
-        updatePinMenuVisibility();
-        if (window.NativeBridge) window.NativeBridge.setEnabled(false);
-        renderBiometric();
-        showToast(I18N.t('pin.reset'), 'success');
-    }
+function updatePinMenuVisibility() {
+    const hasPin = !!localStorage.getItem(PIN_KEY);
+    const createBtn = document.getElementById('security-pin-create-btn');
+    const disableBtn = document.getElementById('security-pin-disable-btn');
+    if (createBtn) createBtn.classList.toggle('hidden', hasPin);
+    if (disableBtn) disableBtn.classList.toggle('hidden', !hasPin);
+    renderSecurity();
+}
+
+function renderSecurity() {
+    const hasPin = !!localStorage.getItem(PIN_KEY);
+    const sub = document.getElementById('security-pin-sub');
+    if (sub) sub.textContent = I18N.t(hasPin ? 'sec.pinOn' : 'sec.pinOff');
+    const main = document.getElementById('settings-security-sub');
+    if (main) main.textContent = I18N.t(hasPin ? 'sec.pinOn' : 'sec.pinOff');
+}
+
+function requestDisablePin() {
+    if (!localStorage.getItem(PIN_KEY)) return;
+    showPinModal('disable');
 }
 
 function updatePinDots() {
@@ -949,21 +1028,7 @@ function skipPinSetup() {
 
 
 
-function updatePinMenuVisibility() {
-    const hasPin = !!localStorage.getItem(PIN_KEY);
-    const createBtn = document.getElementById('sidebar-create-pin-btn');
-    const resetBtn = document.getElementById('sidebar-reset-pin-btn');
-    
-    if (hasPin) {
-        // PIN есть — показываем только "Сбросить"
-        createBtn.classList.add('hidden');
-        resetBtn.classList.remove('hidden');
-    } else {
-        // PIN нет — показываем только "Создать"
-        createBtn.classList.remove('hidden');
-        resetBtn.classList.add('hidden');
-    }
-}
+
 
 
 
@@ -1241,7 +1306,6 @@ async function saveCurrentEntry() {
     }
 
     scheduleRender('list', 'calendar', 'chart', 'progress');
-    checkAchievements();
 }
 
 function scheduleAutoSave() {
@@ -1534,6 +1598,47 @@ async function handleDeleteClick() {
 
 
 
+// === 📐 ОКНО ГРАФИКА: 7 дней от первой записи → рост до 30 → плавающее ===
+const CHART_MIN_SPAN = 7;
+const CHART_MAX_SPAN = 30;
+
+function chartAddDays(d, n) {
+    const x = new Date(d);
+    x.setDate(x.getDate() + n);
+    return x;
+}
+
+function getChartWindow(offset = chartWindowOffset) {
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+
+    let first = null;
+    getDayIndex().forEach((arr, key) => {
+        const d = new Date(key + 'T12:00:00');
+        if (!first || d < first) first = d;
+    });
+
+    let span, anchorEnd;
+    if (!first) {
+        span = CHART_MIN_SPAN;
+        anchorEnd = today;
+    } else {
+        const elapsed = Math.floor((today - first) / 86400000) + 1;
+        span = Math.min(CHART_MAX_SPAN, Math.max(CHART_MIN_SPAN, elapsed));
+        anchorEnd = elapsed <= CHART_MAX_SPAN
+            ? chartAddDays(first, span - 1)   // якорь на первой записи, растём вправо
+            : today;                          // плавающее 30-дневное окно
+    }
+
+    const end = chartAddDays(anchorEnd, -offset * span);
+    const start = chartAddDays(end, -(span - 1));
+    return { start, end, span };
+}
+
+function chartTickStep(span) {
+    return span <= 7 ? 1 : span <= 14 ? 2 : 3;
+}
+
 // === 📊 ГРАФИК НАСТРОЕНИЯ: скользящее окно 30 дней ===
 function drawMoodChart() {
     const canvas = document.getElementById('mood-chart');
@@ -1542,9 +1647,11 @@ function drawMoodChart() {
     if (statsModal && statsModal.classList.contains('hidden')) return;
     const section = document.getElementById('stats-chart-section');
     if (section && section.classList.contains('hidden')) return;
+
     const ctx = canvas.getContext('2d');
     const rect = canvas.getBoundingClientRect();
     if (rect.width === 0) return;
+
     const width = rect.width;
     const height = rect.height || 220;
     const dpr = window.devicePixelRatio || 1;
@@ -1557,33 +1664,26 @@ function drawMoodChart() {
     const grid = styles.getPropertyValue('--border-color').trim() || '#ddd';
     const surface = styles.getPropertyValue('--surface').trim() || '#ffffff';
 
-    const WINDOW = 30;
-    const end = new Date();
-    end.setHours(12, 0, 0, 0);
-    end.setDate(end.getDate() - chartWindowOffset * WINDOW);
-    const dayDates = [];
-    for (let i = 0; i < WINDOW; i++) {
-        const d = new Date(end);
-        d.setDate(d.getDate() - (WINDOW - 1 - i));
-        dayDates.push(d);
-    }
-
+    const win = getChartWindow();
     const index = getDayIndex();
+    const days = [];
+    for (let i = 0; i < win.span; i++) days.push(chartAddDays(win.start, i));
+
     const data = [];
     let totalEntries = 0;
-    dayDates.forEach((d, i) => {
+    days.forEach((d, i) => {
         const arr = index.get(getDateKey(d));
         if (!arr || !arr.length) return;
         totalEntries += arr.length;
         const s = calculateSmartDayScore(arr);
-        if (s !== null) data.push({ i, date: d, score: s });
+        if (s !== null) data.push({ i, score: s });
     });
 
     const left = 34, right = 12, top = 16, bottom = 30;
     const plotW = width - left - right;
     const plotH = height - top - bottom;
     const MIN_SCORE = 1, MAX_SCORE = 10;
-    const xFor = i => left + (i / (WINDOW - 1)) * plotW;
+    const xFor = i => left + (i / Math.max(1, win.span - 1)) * plotW;
     const yForScore = s => top + ((MAX_SCORE - s) / (MAX_SCORE - MIN_SCORE)) * plotH;
     const baseline = top + plotH;
 
@@ -1593,23 +1693,27 @@ function drawMoodChart() {
         ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - right, y); ctx.stroke();
         const img = moodImages[getEmojiByScore(score)];
         if (img) ctx.drawImage(img, 4, y - 8, 16, 16);
-        else { ctx.fillStyle = muted; ctx.font = '11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(String(score), 6, y); }
+        else {
+            ctx.fillStyle = muted; ctx.font = '11px sans-serif';
+            ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(score), 6, y);
+        }
     });
 
-    // Подписи оси X: числа дня, на стыке месяца и в начале — короткий месяц
-    ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = muted;
-    const step = plotW < 260 ? 5 : plotW < 430 ? 3 : 2;
-    for (let i = 0; i < WINDOW; i += step) {
-        const d = dayDates[i];
-        const label = (i === 0 || d.getDate() === 1) ? I18N.t(PIXEL_MONTHS[d.getMonth()]) : String(d.getDate());
+    // Подписи X: 7 дней — все; ≤14 — через 2; иначе 2,5,8,11…
+    ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillStyle = muted;
+    const step = chartTickStep(win.span);
+    const anchor = step === 3 ? 1 : 0;
+    for (let i = anchor; i < win.span; i += step) {
+        const d = days[i];
+        const label = d.getDate() === 1 ? I18N.t(PIXEL_MONTHS[d.getMonth()]) : String(d.getDate());
         ctx.fillText(label, xFor(i), height - bottom + 8);
     }
-    if ((WINDOW - 1) % step !== 0) {
-        ctx.fillText(String(dayDates[WINDOW - 1].getDate()), xFor(WINDOW - 1), height - bottom + 8);
-    }
 
-    if (data.length === 0) {
-        ctx.fillStyle = muted; ctx.font = '13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (!data.length) {
+        ctx.fillStyle = muted; ctx.font = '13px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(I18N.t('chart.emptyMonth'), width / 2, top + plotH / 2);
         document.getElementById('chart-average').textContent = '—';
         document.getElementById('chart-summary').textContent = I18N.t('chart.summaryEmpty');
@@ -1628,13 +1732,12 @@ function drawMoodChart() {
             grad.addColorStop(1, getMoodColorHex(c.score));
             ctx.fillStyle = grad;
             ctx.beginPath();
-            ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x2, baseline); ctx.lineTo(x1, baseline);
+            ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+            ctx.lineTo(x2, baseline); ctx.lineTo(x1, baseline);
             ctx.closePath(); ctx.fill();
         }
         ctx.restore();
-    }
 
-    if (data.length >= 2) {
         ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         for (let k = 1; k < data.length; k++) {
             const p = data[k - 1], c = data[k];
@@ -1751,8 +1854,9 @@ function renderEntries(force = false) {
         if (!groups.has(k)) groups.set(k, []);
         groups.get(k).push(e);
     });
-    const keys = [...groups.keys()].sort((a, b) =>
-        sortOrder === 'asc' ? new Date(a) - new Date(b) : new Date(b) - new Date(a));
+    // Порядок групп = порядок первого вхождения в уже отсортированном списке.
+// Map сохраняет порядок вставки; повторная сортировка по date ломала режим «по изменению».
+    const keys = [...groups.keys()];
 
     _pageState = { groups, keys, keyIdx: 0, list };
     renderNextPage();
@@ -2456,11 +2560,14 @@ if (deleteSelectedBtn) {
 
 
 // === ↕️ МЕНЮ СОРТИРОВКИ ===
-document.getElementById('sidebar-sort-toggle').onclick = () => {
-    document.getElementById('sort-options').classList.toggle('hidden');
-    updateSortButtons();
-};
-
+const sortToggleBtn = document.getElementById('sidebar-sort-toggle');
+if (sortToggleBtn) {
+    sortToggleBtn.onclick = () => {
+        const opts = document.getElementById('sort-options');
+        if (opts) opts.classList.toggle('hidden');
+        updateSortButtons();
+    };
+}
 document.querySelectorAll('.sort-option-btn').forEach(btn => {
     btn.onclick = () => {
         setSortMode(btn.dataset.sort);
@@ -2487,7 +2594,7 @@ function closeSidebar() {
     document.body.classList.remove('sidebar-lock');
 }
 
-document.getElementById('close-sidebar-btn').onclick = closeSidebar;
+bindClick('close-sidebar-btn', closeSidebar);
 sidebarBackdrop.onclick = closeSidebar;
 
 let sidebarTouchStartX = 0;
@@ -2621,7 +2728,7 @@ function exportMarkdown() {
     showToast(I18N.t('export.mdDone', { n: sorted.length }), 'success');
 }
 
-document.getElementById('sidebar-markdown-btn').onclick = exportMarkdown;
+bindClick('sidebar-markdown-btn', exportMarkdown);
 
 document.getElementById('sidebar-import-btn').onclick = () => { document.getElementById('import-file').click(); };
 document.getElementById('import-file').onchange = (e) => {
@@ -2702,25 +2809,20 @@ function refreshStatsChart() {
 }
 
 function updateChartModalTitle() {
-    const WINDOW = 30;
-    const end = new Date();
-    end.setDate(end.getDate() - chartWindowOffset * WINDOW);
-    const start = new Date(end);
-    start.setDate(start.getDate() - (WINDOW - 1));
+    const win = getChartWindow();
     const f = d => I18N.fmtDate(d, { day: 'numeric', month: 'short' });
-    document.getElementById('chart-modal-title').textContent =
-        I18N.t('chart.rangeTitle', { from: f(start), to: f(end) });
+    const el = document.getElementById('chart-modal-title');
+    if (el) el.textContent = I18N.t('chart.rangeTitle', { from: f(win.start), to: f(win.end) });
     const nextBtn = document.getElementById('next-month-chart');
-    if (nextBtn) nextBtn.disabled = chartWindowOffset === 0; // новее последнего окна некуда
+    if (nextBtn) nextBtn.disabled = chartWindowOffset === 0;
 }
 
 function changeChartMonth(delta) {
-    // delta = -1 (←) — окно старше, +1 (→) — новее
     const next = Math.max(0, chartWindowOffset - delta);
     if (next === chartWindowOffset) return;
     chartWindowOffset = next;
     updateChartModalTitle();
-    drawMoodChart();
+    if (currentChartMode === 'line') drawMoodChart();
 }
 
 // === ОБРАБОТЧИКИ СОБЫТИЙ ГРАФИКА ===
@@ -3230,7 +3332,7 @@ function renderLastWeekMood(containerId = 'last-week-mood-container') {
             <p style="font-size:0.85em; color:var(--text-color); margin:0 0 5px 0;">
                 ${I18N.t('deep.weekAvg')} <strong>${weekAvg.toFixed(1)} ${getEmojiByScore(weekAvg)}</strong>
             </p>
-            ${topTriggers.length ? `<p style="font-size:0.75em; color:var(--text-muted); margin:0;">${I18N.t('deep.topTriggers')} ${escapeHtml(topTriggers.map(t => I18N.triggerLabel(t)).join(', '))}</p>` : ''}
+            ${topTriggers.length ? `<div class="trigger-line"><span class="trigger-line-label">${I18N.t('deep.topTriggers')}</span>${triggerChipsHtml(topTriggers, 14)}</div>` : ''}
         </div>`;
 }
 
@@ -3652,7 +3754,8 @@ function drawTriggerChart(triggerData) {
     if (triggerData.length === 0) return;
 
     // 2. КООРДИНАТЫ
-    const left = 110, right = 20, top = 10, bottom = 20;
+    const left = 132, right = 20, top = 10, bottom = 20;
+    const darkIcons = document.body.classList.contains('theme-dark') || document.body.classList.contains('theme-blue');
     const chartWidth = width - left - right;
     // Высота области для столбиков теперь тоже динамическая
     const chartHeight = height - top - bottom;
@@ -3698,11 +3801,26 @@ function drawTriggerChart(triggerData) {
         });
 
         // Название триггера
+                const cy = y + barHeight / 2;
+        const parts = splitTrigger(item.trigger);
+        const icon = triggerIconImage(triggerIconSlug(item.trigger));
+        if (icon) {
+            ctx.save();
+            if (darkIcons && 'filter' in ctx) ctx.filter = 'brightness(0) invert(0.92)';
+            ctx.drawImage(icon, 6, cy - 9, 18, 18);
+            ctx.restore();
+        } else {
+            ctx.fillStyle = textColor;
+            ctx.font = '15px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(parts.emoji, 6, cy);
+        }
         ctx.fillStyle = textColor;
         ctx.font = '12px sans-serif';
-        ctx.textAlign = 'right';
+        ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(I18N.triggerLabel(item.trigger), left - 10, y + barHeight / 2);
+        ctx.fillText(fitCanvasText(ctx, I18N.triggerLabel(parts.name), left - 38), 30, cy);
 
                 // Выбор цвета (5 градаций, как в weekday-chart)
         let barColor;
@@ -3873,8 +3991,8 @@ function applyTagFilter(tag) {
 function clearTagFilter() { activeTagFilter = null; renderEntries(); }
 function closeTagsModal() { document.getElementById('tags-modal').classList.add('hidden'); }
 
-document.getElementById('sidebar-tags-btn').onclick = openTagsModal;
-document.getElementById('close-tags-modal').onclick = closeTagsModal;
+bindClick('sidebar-tags-btn', openTagsModal);
+bindClick('close-tags-modal', closeTagsModal);
 document.querySelector('#tags-modal .modal-backdrop').onclick = closeTagsModal;
 
 // === 😊 ФИЛЬТР ПО НАСТРОЕНИЮ ===
@@ -3971,17 +4089,34 @@ document.querySelectorAll('.pin-key[data-key]').forEach(key => {
 });
 document.querySelector('.pin-key-delete').addEventListener('click', handlePinDelete);
 document.getElementById('pin-skip-btn').onclick = skipPinSetup;
-// === 🔐 МЕНЮ PIN-КОДА ===
-document.getElementById('sidebar-pin-toggle').onclick = () => {
-    document.getElementById('pin-options').classList.toggle('hidden');
-};
 
-document.getElementById('sidebar-create-pin-btn').onclick = () => {
-    closeSidebar();
-    showPinModal('setup-new');
-};
 
-document.getElementById('sidebar-reset-pin-btn').onclick = resetPin;
+// === 🛡️ ЭКРАН БЕЗОПАСНОСТИ ===
+function openSecurity() {
+    document.getElementById('settings-modal').classList.add('hidden');
+    renderSecurity();
+    if (window.DiarySettings && window.DiarySettings.refreshBiometric) window.DiarySettings.refreshBiometric();
+    document.getElementById('security-modal').classList.remove('hidden');
+    I18N.applyStatic(document.getElementById('security-modal'));
+    document.body.classList.add('modal-lock');
+}
+function closeSecurity() {
+    document.getElementById('security-modal').classList.add('hidden');
+    document.getElementById('settings-modal').classList.remove('hidden');
+}
+document.getElementById('settings-security-btn').onclick = openSecurity;
+document.getElementById('close-security-btn').onclick = closeSecurity;
+document.querySelector('#security-modal .modal-backdrop').onclick = closeSecurity;
+document.getElementById('security-pin-create-btn').onclick = () => showPinModal('setup-new');
+document.getElementById('security-pin-disable-btn').onclick = requestDisablePin;
+
+document.addEventListener('app:langchange', () => {
+    const sm = document.getElementById('security-modal');
+    if (sm && !sm.classList.contains('hidden')) { I18N.applyStatic(sm); renderSecurity(); }
+    renderSecurity();
+});
+
+
 
 // === 👉 СВАЙП ВПРАВО ДЛЯ ОТМЕНЫ ВЫБОРА ===
 let cancelSwipeStartX = 0;
@@ -5163,10 +5298,11 @@ document.addEventListener('app:langchange', () => {
     if (em && !em.classList.contains('hidden')) {
         const dd = document.getElementById('entry-date-display');
         if (dd && dd.dataset.date) document.getElementById('entry-date-text').textContent = formatPrettyDate(dd.dataset.date);
+        renderEntryTriggersSummary();
     }
     const bgGrid = document.getElementById('bg-options-grid');
     if (bgGrid && bgGrid.childElementCount) renderBgOptions();
-    renderEntryTriggersSummary();
+    
 });
 
 document.addEventListener('app:langchange', () => {
@@ -5888,7 +6024,7 @@ function prevStory() {
 }
 
 
-// === СТОРИС 1: ДИАГРАММА НАСТРОЕНИЯ (последние 30 дней, как mood-chart) ===
+// === СТОРИС 1: график настроения — то же окно, что в статистике ===
 function drawStoryMoodChart() {
     const canvas = document.getElementById('story-mood-chart');
     if (!canvas || !storiesOpen) return;
@@ -5902,14 +6038,12 @@ function drawStoryMoodChart() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const WINDOW = 30;
-    const end = new Date(); end.setHours(12, 0, 0, 0);
+    // Окно статистики, всегда текущее (offset = 0)
+    const win = getChartWindow(0);
+    const SPAN = win.span;
     const dayDates = [];
-    for (let i = 0; i < WINDOW; i++) {
-        const d = new Date(end);
-        d.setDate(d.getDate() - (WINDOW - 1 - i));
-        dayDates.push(d);
-    }
+    for (let i = 0; i < SPAN; i++) dayDates.push(chartAddDays(win.start, i));
+
     const index = getDayIndex();
     const pts = [];
     let total = 0;
@@ -5923,7 +6057,7 @@ function drawStoryMoodChart() {
 
     const left = 30, right = 10, top = 14, bottom = 26;
     const plotW = w - left - right, plotH = h - top - bottom;
-    const xFor = i => left + (i / (WINDOW - 1)) * plotW;
+    const xFor = i => left + (i / Math.max(1, SPAN - 1)) * plotW;
     const yFor = s => top + ((10 - s) / 9) * plotH;
     const baseline = top + plotH;
 
@@ -5937,15 +6071,15 @@ function drawStoryMoodChart() {
         else { ctx.fillStyle = '#93a1ad'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(String(s), 6, y); }
     });
 
-    // Подписи оси X: числа дня, на стыке месяца — короткий месяц
+    // Подписи X: 7 дней — все; ≤14 — через 2; иначе 2, 5, 8, 11…
     ctx.fillStyle = '#93a1ad'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    const step = plotW < 260 ? 5 : plotW < 430 ? 3 : 2;
-    for (let i = 0; i < WINDOW; i += step) {
+    const step = chartTickStep(SPAN);
+    const anchor = step === 3 ? 1 : 0;
+    for (let i = anchor; i < SPAN; i += step) {
         const d = dayDates[i];
-        const label = (i === 0 || d.getDate() === 1) ? I18N.t(PIXEL_MONTHS[d.getMonth()]) : String(d.getDate());
+        const label = d.getDate() === 1 ? I18N.t(PIXEL_MONTHS[d.getMonth()]) : String(d.getDate());
         ctx.fillText(label, xFor(i), baseline + 8);
     }
-    if ((WINDOW - 1) % step !== 0) ctx.fillText(String(dayDates[WINDOW - 1].getDate()), xFor(WINDOW - 1), baseline + 8);
 
     const cap = document.getElementById('story-chart-caption');
     if (!pts.length) {
@@ -5970,6 +6104,7 @@ function drawStoryMoodChart() {
             ctx.closePath(); ctx.fill();
         }
         ctx.restore();
+
         ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         for (let k = 1; k < pts.length; k++) {
             const a = pts[k - 1], b = pts[k];
@@ -5979,6 +6114,7 @@ function drawStoryMoodChart() {
             ctx.beginPath(); ctx.moveTo(xFor(a.i), yFor(a.s)); ctx.lineTo(xFor(b.i), yFor(b.s)); ctx.stroke();
         }
     }
+
     pts.forEach(p => {
         ctx.beginPath(); ctx.arc(xFor(p.i), yFor(p.s), 4, 0, Math.PI * 2);
         ctx.fillStyle = storyMoodColor(p.s); ctx.fill();
@@ -6066,7 +6202,7 @@ function renderStoryWeek() {
             ${cells}
         </div>
         <p class="story-caption">${I18N.t('story.weekAvg')} <strong>${weekAvg.toFixed(1)}</strong> ${getMoodSvg(getEmojiByScore(weekAvg), 18)}</p>
-        ${top.length ? `<p class="story-sub" style="margin-top:6px;">${I18N.t('story.topTriggers')} ${escapeHtml(top.map(x => I18N.triggerLabel(x)).join(', '))}</p>` : ''}`;
+        ${top.length ? `<div class="trigger-line"><span class="trigger-line-label">${I18N.t('story.topTriggers')}</span>${triggerChipsHtml(top, 14)}</div>` : ''}`;
 }
 
 // === СТОРИС 3: СРАВНЕНИЕ МЕСЯЦЕВ ===
@@ -6361,7 +6497,7 @@ document.addEventListener('click', (e) => {
 const TRIGGER_CATALOG_KEY = 'my_web_diary_trigger_catalog_v1';
 const CUSTOM_TRIGGERS_KEY = 'my_web_diary_custom_triggers_v1'; // legacy: миграция
 
-const SEEDED_TRIGGERS_KEY = 'ds_seeded_triggers_v1';
+
 
 // Досевает новые встроенные триггеры, не воскрешая удалённые пользователем
 function syncBuiltinTriggers(groups) {
@@ -6411,6 +6547,69 @@ function orderBuiltinTriggers(groups) {
     });
 }
 
+// === 🌱 РАЗОВЫЙ ДОСЕВ НОВЫХ ВСТРОЕННЫХ ТРИГГЕРОВ ===
+const SEEDED_TRIGGERS_KEY = 'ds_seeded_triggers_v2';
+const NEW_TRIGGER_SEEDS = [
+    { group: 'emotions', name: 'расслабленность' },
+    { group: 'other', name: 'ссора' },
+    { group: 'other', name: 'обида' },
+    { group: 'other', name: 'новости' },
+    { group: 'other', name: 'непредсказуемость' }
+];
+
+function syncBuiltinTriggers(groups) {
+    let issued;
+    try { issued = new Set(JSON.parse(localStorage.getItem(SEEDED_TRIGGERS_KEY) || '[]')); }
+    catch { issued = new Set(); }
+
+    // 1. недостающие группы
+    TRIGGER_GROUPS.forEach(seed => {
+        if (!groups.some(g => g.id === seed.id)) {
+            groups.push({ id: seed.id, name: seed.name, icon: seed.icon, triggers: [] });
+        }
+    });
+
+    // 2. новые триггеры — ровно один раз, удалённые не воскрешаем
+    NEW_TRIGGER_SEEDS.forEach(seed => {
+        const key = seed.group + ':' + seed.name;
+        if (issued.has(key)) return;
+        issued.add(key);
+        const g = groups.find(x => x.id === seed.group);
+        const seedGroup = TRIGGER_GROUPS.find(x => x.id === seed.group);
+        const def = seedGroup && seedGroup.triggers.find(t => t.name === seed.name);
+        if (!g || !def) return;
+        if (!g.triggers.some(t => t.name === seed.name)) {
+            g.triggers.push({ id: 'b_' + seed.group + '_' + seed.name, name: def.name, icon: def.icon });
+        }
+    });
+
+    // 3. порядок и id встроенных — по сиду, кастомные в конец
+    TRIGGER_GROUPS.forEach(seed => {
+        const g = groups.find(x => x.id === seed.id);
+        if (!g) return;
+        const byName = new Map(g.triggers.map(t => [t.name, t]));
+        const ordered = [];
+        seed.triggers.forEach((t, i) => {
+            const found = byName.get(t.name);
+            if (!found) return;
+            found.id = 'b_' + seed.id + '_' + i;
+            found.icon = t.icon;
+            ordered.push(found);
+            byName.delete(t.name);
+        });
+        g.triggers = ordered.concat([...byName.values()]);
+    });
+
+    // 4. порядок групп — по сиду
+    groups.sort((a, b) => {
+        const ia = TRIGGER_GROUPS.findIndex(g => g.id === a.id);
+        const ib = TRIGGER_GROUPS.findIndex(g => g.id === b.id);
+        return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+
+    try { localStorage.setItem(SEEDED_TRIGGERS_KEY, JSON.stringify([...issued])); } catch {}
+}
+
 function loadTriggerCatalog() {
     let groups = null;
     try {
@@ -6432,7 +6631,7 @@ function loadTriggerCatalog() {
         } catch (e) {}
     }
 
-    orderBuiltinTriggers(groups);
+    syncBuiltinTriggers(groups);
     localStorage.setItem(TRIGGER_CATALOG_KEY, JSON.stringify(groups));
     return groups;
 }
@@ -6572,27 +6771,42 @@ function syncTriggersNav() {
 function renderTriggersGroups() {
     const box = document.getElementById('triggers-groups-container');
     if (!box) return;
+    const collapsed = getCollapsedGroups();
     const addLabel = escapeHtml(I18N.t('trig.add'));
+    const addGroupId = triggerCatalog.some(g => g.id === 'other')
+        ? 'other'
+        : (triggerCatalog[triggerCatalog.length - 1] || {}).id;
+
     box.innerHTML = `<p class="triggers-hint">${I18N.t('trig.hint')}</p>` +
-        triggerCatalog.map((g, gi) => `
-        <section class="trigger-group">
-            <h3 class="trigger-group-title"><span class="trigger-group-dot"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.4"/><circle cx="6" cy="6" r="2.8" fill="currentColor"/></svg></span>${I18N.t('trig.group.' + g.id)}</h3>
+        triggerCatalog.map(g => {
+            const isCollapsed = collapsed.has(g.id);
+            const keyName = 'trig.group.' + g.id;
+            const translated = I18N.t(keyName);
+            const gName = translated === keyName ? g.name : translated;
+            return `
+        <section class="trigger-group${isCollapsed ? ' is-collapsed' : ''}" data-group="${g.id}">
+            <div class="trigger-group-head">
+                <h3 class="trigger-group-title"><span class="trigger-group-dot"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5.2" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.4"/><circle cx="6" cy="6" r="2.8" fill="currentColor"/></svg></span>${escapeHtml(gName)}</h3>
+                <button type="button" class="trigger-group-toggle" data-group-toggle="${g.id}" aria-expanded="${!isCollapsed}" title="${escapeHtml(I18N.t(isCollapsed ? 'trig.expand' : 'trig.collapse'))}" aria-label="${escapeHtml(I18N.t(isCollapsed ? 'trig.expand' : 'trig.collapse'))}">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+            </div>
             <div class="triggers-grid">
                 ${g.triggers.map((t, ti) => {
                     const key = triggerKey(t);
                     const active = triggersSelection.includes(key) ? ' active' : '';
-                    return `<button type="button" class="trigger-chip${active}" data-id="${t.id}" data-trigger="${escapeHtml(key)}" style="animation-delay:${Math.min(ti, 14) * 18}ms">
-                        <span class="trigger-icon-ring">${triggerIconHtml(t.icon, t.name, 28)}</span>
+                    return `<button type="button" class="trigger-chip${active}" data-id="${t.id}" data-trigger="${escapeHtml(key)}" style="animation-delay:${Math.min(ti, 12) * 16}ms">
+                        <span class="trigger-icon-ring">${triggerIconHtml(t.icon, t.name, 26)}</span>
                         <span class="trigger-chip-label">${escapeHtml(I18N.triggerLabel(t.name))}</span>
                     </button>`;
                 }).join('')}
-                ${gi === triggerCatalog.length - 1 ? `
-                <button type="button" class="trigger-add-btn" title="${addLabel}" aria-label="${addLabel}">
+                ${g.id === addGroupId ? `<button type="button" class="trigger-add-btn" title="${addLabel}" aria-label="${addLabel}">
                     <span class="trigger-icon-ring">${NAV_ICONS.plus}</span>
                     <span class="trigger-chip-label">${addLabel}</span>
                 </button>` : ''}
             </div>
-        </section>`).join('');
+        </section>`;
+        }).join('');
 }
 
 // === 👆 ДОЛГОЕ НАЖАТИЕ → КОНТЕКСТНОЕ МЕНЮ ===
@@ -6640,6 +6854,38 @@ tgContainer.addEventListener('click', (e) => {
         triggersSelection.push(key);
         chip.classList.add('active');
     }
+});
+
+// === 📂 СВОРАЧИВАНИЕ ГРУПП ===
+const COLLAPSED_GROUPS_KEY = 'ds_trigger_groups_collapsed_v1';
+
+function getCollapsedGroups() {
+    try { return new Set(JSON.parse(localStorage.getItem(COLLAPSED_GROUPS_KEY) || '[]')); }
+    catch { return new Set(); }
+}
+
+function toggleTriggerGroup(id) {
+    const set = getCollapsedGroups();
+    if (set.has(id)) set.delete(id); else set.add(id);
+    try { localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...set])); } catch {}
+    const section = document.querySelector('#triggers-groups-container .trigger-group[data-group="' + id + '"]');
+    if (!section) return;
+    const isCollapsed = set.has(id);
+    section.classList.toggle('is-collapsed', isCollapsed);
+    const btn = section.querySelector('[data-group-toggle]');
+    if (btn) {
+        const label = I18N.t(isCollapsed ? 'trig.expand' : 'trig.collapse');
+        btn.setAttribute('aria-expanded', String(!isCollapsed));
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+    }
+}
+
+tgContainer.addEventListener('click', (e) => {
+    const toggle = e.target.closest('[data-group-toggle]');
+    if (!toggle) return;
+    e.stopPropagation();
+    toggleTriggerGroup(toggle.dataset.groupToggle);
 });
 
 // === ❌ ЗАКРЫТИЕ МОДАЛКИ ТРИГГЕРОВ ===
@@ -7490,7 +7736,7 @@ function closeAchievements() {
     document.getElementById('bottomNav').classList.remove('nav-hidden');
 }
 
-document.getElementById('sidebar-achievements-btn').onclick = openAchievements;
+bindClick('sidebar-achievements-btn', openAchievements);
 document.getElementById('close-achievements-btn').onclick = closeAchievements;
 document.querySelector('#achievements-modal .modal-backdrop').onclick = closeAchievements;
 document.getElementById('achievements-grid').addEventListener('click', (e) => {
@@ -7516,6 +7762,162 @@ document.addEventListener('app:langchange', () => {
 });
 
 
+// === ☁️ РЕЗЕРВНОЕ КОПИРОВАНИЕ (Google Диск) ===
+const DRV = window.DriveBackup;
+const bEl = (id) => document.getElementById(id);
+
+function backupStatus(msg, kind) {
+    const el = bEl('backup-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('is-error', 'is-ok');
+    if (kind) el.classList.add(kind === 'ok' ? 'is-ok' : 'is-error');
+}
+
+function renderBackupUI() {
+    if (!DRV) return;
+    const em = bEl('backup-email-sub');
+    if (em) em.textContent = DRV.signedIn() ? DRV.email()
+        : DRV.isNative() ? I18N.t('backup.signInHint') : I18N.t('backup.nativeOnly');
+
+    const last = bEl('backup-last-sub');
+    if (last) last.textContent = DRV.lastSync()
+        ? I18N.t('backup.last', { date: I18N.fmtDate(new Date(DRV.lastSync()), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) })
+        : I18N.t('backup.never');
+
+    const auto = DRV.getAuto();
+    const tg = bEl('backup-auto-toggle');
+    if (tg) tg.checked = !!auto.enabled;
+    const opts = bEl('backup-auto-opts');
+    if (opts) opts.classList.toggle('hidden', !auto.enabled);
+
+    const every = bEl('backup-every');
+    if (every && !every.childElementCount) {
+        for (let n = 1; n <= 7; n++) {
+            const o = document.createElement('option');
+            o.value = String(n);
+            every.appendChild(o);
+        }
+    }
+    if (every) {
+        every.value = String(auto.everyDays);
+        [...every.options].forEach(o => {
+            const n = Number(o.value);
+            o.textContent = n === 1 ? I18N.t('backup.every1') : I18N.t('backup.everyN', { n });
+        });
+    }
+    const time = bEl('backup-time');
+    if (time && time.value !== auto.time) time.value = auto.time;
+
+    const so = bEl('backup-signout-btn');
+    if (so) so.classList.toggle('hidden', !DRV.signedIn());
+}
+
+function openBackupModal() {
+    closeSidebar();
+    renderBackupUI();
+    backupStatus(DRV.signedIn() ? DRV.email() : I18N.t('backup.signInHint'));
+    bEl('backup-modal').classList.remove('hidden');
+    document.body.classList.add('modal-lock');
+    bEl('bottomNav').classList.add('nav-hidden');
+    I18N.applyStatic(bEl('backup-modal'));
+}
+function closeBackupModal() {
+    bEl('backup-modal').classList.add('hidden');
+    document.body.classList.remove('modal-lock');
+    bEl('bottomNav').classList.remove('nav-hidden');
+}
+function openDriveAuth() { bEl('drive-auth-modal').classList.remove('hidden'); I18N.applyStatic(bEl('drive-auth-modal')); }
+function closeDriveAuth() { bEl('drive-auth-modal').classList.add('hidden'); }
+
+bEl('sidebar-backup-btn').onclick = openBackupModal;
+bEl('close-backup-btn').onclick = closeBackupModal;
+bEl('backup-modal').querySelector('.modal-backdrop').onclick = closeBackupModal;
+bEl('drive-auth-cancel').onclick = closeDriveAuth;
+bEl('drive-auth-modal').querySelector('.modal-backdrop').onclick = closeDriveAuth;
+
+bEl('backup-account-row').onclick = () => {
+    if (DRV.signedIn()) { backupStatus(DRV.email(), 'ok'); return; }
+    openDriveAuth();
+};
+
+bEl('drive-auth-ok').onclick = async () => {
+    backupStatus(I18N.t('backup.working'));
+    try {
+        const mail = await DRV.signIn();
+        closeDriveAuth();
+        renderBackupUI();
+        backupStatus(mail || I18N.t('backup.drive'), 'ok');
+        showToast(mail || 'OK', 'success');
+    } catch (e) {
+        console.error(e);
+            backupStatus(I18N.t(String(e.message) === 'native-only' ? 'backup.nativeOnly' : 'backup.authErr'), 'err');
+    }
+};
+
+bEl('backup-now-btn').onclick = async () => {
+    if (!DRV.signedIn()) { openDriveAuth(); return; }
+    backupStatus(I18N.t('backup.working'));
+    try {
+        const n = await DRV.upload(diaryEntries);
+        renderBackupUI();
+        backupStatus(I18N.t('backup.done', { n }), 'ok');
+        showToast(I18N.t('backup.done', { n }), 'success');
+    } catch (e) {
+        console.error(e);
+        backupStatus(I18N.t(String(e.message) === 'none' ? 'backup.none' : 'backup.netErr'), 'err');
+    }
+};
+
+bEl('backup-restore-btn').onclick = async () => {
+    if (!DRV.signedIn()) { openDriveAuth(); return; }
+    if (!await showConfirm(I18N.t('backup.confirmRestore'))) return;
+    backupStatus(I18N.t('backup.working'));
+    try {
+        const remote = await DRV.restoreEntries();
+        const have = new Set(diaryEntries.map(e => String(e.id)));
+        let added = 0;
+        remote.forEach(e => {
+            if (!e || !e.id || !e.date || have.has(String(e.id))) return;
+            e.content = DOMPurify.sanitize(String(e.content || ''), SANITIZE_CONFIG);
+            if (!Array.isArray(e.tags)) e.tags = [];
+            if (!Array.isArray(e.triggers)) e.triggers = [];
+            diaryEntries.push(e); added++;
+        });
+        if (added) {
+            await saveAllToIndexedDB(diaryEntries);
+            scheduleRender('list', 'calendar', 'chart', 'progress', 'deep');
+        }
+        backupStatus(I18N.t('backup.restored', { n: added }), 'ok');
+        showToast(I18N.t('backup.restored', { n: added }), 'success');
+    } catch (e) {
+        console.error(e);
+        backupStatus(I18N.t(String(e.message) === 'none' ? 'backup.none' : String(e.message) === 'key' ? 'backup.keyErr' : 'backup.netErr'), 'err');
+    }
+};
+
+bEl('backup-auto-toggle').addEventListener('change', (e) => {
+    DRV.setAuto({ enabled: e.target.checked });
+    renderBackupUI();
+});
+bEl('backup-every').addEventListener('change', (e) => { DRV.setAuto({ everyDays: Number(e.target.value) }); renderBackupUI(); });
+bEl('backup-time').addEventListener('change', (e) => { DRV.setAuto({ time: e.target.value || '03:00' }); renderBackupUI(); });
+
+bEl('backup-signout-btn').onclick = async () => {
+    if (!await showConfirm(I18N.t('backup.confirmSignout'))) return;
+    DRV.signOut();
+    renderBackupUI();
+    backupStatus(I18N.t('backup.signedOut'));
+    showToast(I18N.t('backup.signedOut'), 'info');
+};
+
+document.addEventListener('app:langchange', () => {
+    const m = bEl('backup-modal');
+    if (m && !m.classList.contains('hidden')) { I18N.applyStatic(m); renderBackupUI(); }
+    const a = bEl('drive-auth-modal');
+    if (a && !a.classList.contains('hidden')) I18N.applyStatic(a);
+});
+
 // === 🚀 ЗАПУСК ===
 async function initApp() {
     try {
@@ -7535,7 +7937,7 @@ async function initApp() {
     updateSortButtons();
     await loadEntries();
     await normalizeEntryTimestamps();
-    checkAchievements();   // догоняем всё, что выполнилось до этого запуска
+    
     updateProgressCard();
     renderCalendar();
     initMoodFilterGrid();
@@ -7572,7 +7974,9 @@ async function initApp() {
         'icon-achievements': NAV_ICONS.trophy,
         'icon-back-achievements': NAV_ICONS.back,
         'icon-back-entry': NAV_ICONS.back,
-        'icon-back-cloud': NAV_ICONS.back,
+        'icon-backup': `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg>`,
+        'icon-back-backup': NAV_ICONS.back,
+        'icon-back-security': NAV_ICONS.back,
     };
     Object.entries(iconMap).forEach(([id, svg]) => {
         const el = document.getElementById(id);
@@ -7583,17 +7987,17 @@ async function initApp() {
     setActiveWidget(0);
     renderWidgetPreviews();
     syncThemeColor();
+
+    if (window.DriveBackup) {
+        window.DriveBackup.maybeAuto(() => diaryEntries).then(n => {
+            if (n !== null) showToast(I18N.t('backup.autoDone', { n }), 'success');
+        });
+    }
+    document.dispatchEvent(new Event('app:ready'));   // заставка дождётся готовности
 }
 
-// === ЗАСТАВКА: скрываем через 2с от старта скрипта, но не раньше DOMContentLoaded ===
-document.addEventListener('DOMContentLoaded', () => {
-    const splash = document.getElementById('splash-screen');
-    if (!splash) return;
-    setTimeout(() => {
-        splash.classList.add('hidden');
-        setTimeout(() => splash.remove(), 1000);
-    }, 2000);
-});
+
+
 
 initApp();
 
@@ -8145,81 +8549,13 @@ initApp();
         el.classList.remove('is-error', 'is-ok');
         if (kind) el.classList.add(kind === 'ok' ? 'is-ok' : 'is-error');
     }
-    function renderCloud() {
-        if (!CB) return;
-        const c = CB.config();
-        const set = (id, v) => { const el = $(id); if (el && v !== undefined) el.value = v || ''; };
-        set('cloud-url', c.url); set('cloud-user', c.user); set('cloud-pass', c.pass); set('cloud-key', c.key);
-        cloudStatus(c.last ? t('cloud.last', { date: window.I18N.fmtDate(new Date(c.last), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) }) : t('cloud.never'));
-        const sub = $('settings-cloud-sub');
-        if (sub) sub.textContent = c.last ? t('cloud.last', { date: window.I18N.fmtDate(new Date(c.last), { day: 'numeric', month: 'short' }) }) : t('sec.cloudSub');
-    }
-    function openCloud() {
-        close('settings-modal');
-        renderCloud();
-        open('cloud-modal');
-        window.I18N.applyStatic($('cloud-modal'));
-        document.body.classList.add('modal-lock');
-    }
-    function closeCloud() { close('cloud-modal'); open('settings-modal'); }
-    bind('settings-cloud-btn', openCloud);
-    bind('close-cloud-btn', closeCloud);
-    const cloudBackdrop = document.querySelector('#cloud-modal .modal-backdrop');
-    if (cloudBackdrop) cloudBackdrop.onclick = closeCloud;
-
-    bind('cloud-save-btn', () => {
-        if (!CB) return;
-        CB.save({
-            url: ($('cloud-url').value || '').trim(),
-            user: ($('cloud-user').value || '').trim(),
-            pass: $('cloud-pass').value || '',
-            key: $('cloud-key').value || '',
-            last: CB.config().last || null
-        });
-        renderCloud();
-        window.showToast(t('cloud.saved'), 'success');
-    });
-
-    const cloudErr = (e) => ({ fill: 'cloud.fill', auth: 'cloud.errAuth', key: 'cloud.errKey', none: 'cloud.noBackup' }[e.message] || 'cloud.errNet');
-
-    bind('cloud-upload-btn', async () => {
-        if (!CB) return;
-        cloudStatus(t('cloud.working'));
-        try {
-            const n = await CB.upload(diaryEntries);
-            renderCloud();
-            cloudStatus(t('cloud.uploaded', { n }), 'ok');
-            window.showToast(t('cloud.uploaded', { n }), 'success');
-        } catch (e) { cloudStatus(t(cloudErr(e)), 'err'); }
-    });
-
-    bind('cloud-restore-btn', async () => {
-        if (!CB) return;
-        cloudStatus(t('cloud.working'));
-        try {
-            const remote = await CB.download();
-            const have = new Set(diaryEntries.map(e => String(e.id)));
-            let added = 0;
-            remote.forEach(e => {
-                if (!e || !e.id || !e.date || have.has(String(e.id))) return;
-                e.content = DOMPurify.sanitize(String(e.content || ''), SANITIZE_CONFIG);
-                if (!Array.isArray(e.tags)) e.tags = [];
-                if (!Array.isArray(e.triggers)) e.triggers = [];
-                diaryEntries.push(e); added++;
-            });
-            if (added) {
-                await saveAllToIndexedDB(diaryEntries);
-                scheduleRender('list', 'calendar', 'chart', 'progress', 'deep');
-            }
-            cloudStatus(t('cloud.restored', { n: added }), 'ok');
-            window.showToast(t('cloud.restored', { n: added }), 'success');
-        } catch (e) { cloudStatus(t(cloudErr(e)), 'err'); }
-    });
-
-    renderCloud();
+   
 
     
-
+    // Подписи безопасности/облака живут вне data-i18n — обновляем их сами
+    document.addEventListener('app:langchange', () => {
+        renderBiometric();
+    });
     // ---------- СТАРТ ----------
     const gearSlot = $('icon-settings');
     if (gearSlot) gearSlot.innerHTML = ICONS.gear;
@@ -8234,6 +8570,7 @@ initApp();
         t,
         allowTriggersOnce() {}, // legacy: проверка триггеров теперь в startTriggersFlow
         rescheduleNotifications: syncSchedule,
+        refreshBiometric: renderBiometric,
         openSettings
     };
 
