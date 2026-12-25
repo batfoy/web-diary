@@ -3046,21 +3046,76 @@ function redrawStatsChart() {
     }, 80);
 }
 
+// === 🎭 ЭМОЦИОНАЛЬНЫЕ КАРТОЧКИ СТАТИСТИКИ ===
+function moodVerdictKey(score) {
+    if (score <= 2) return 'stats.verdict1';
+    if (score <= 4) return 'stats.verdict2';
+    if (score <= 6) return 'stats.verdict3';
+    if (score <= 8) return 'stats.verdict4';
+    return 'stats.verdict5';
+}
+
+function moodToneVars(score) {
+    const hex = getMoodColorHex(score);
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return `--mood-c:${hex};--mood-soft:rgba(${r},${g},${b},.16);--mood-line:rgba(${r},${g},${b},.34);--mood-glow:rgba(${r},${g},${b},.45)`;
+}
+
+function moodTile(labelKey, avg, days, emojiSize) {
+    const has = days > 0 && avg !== null && avg !== undefined;
+    if (!has) {
+        return `<div class="mood-tile is-empty">
+            <div class="mood-tile-label">${I18N.t(labelKey)}</div>
+            <div class="mood-verdict-row"><span class="mood-verdict">${I18N.t('stats.noPeriodData')}</span></div>
+            <div class="mood-tile-value"><span class="mood-tile-dash">—</span></div>
+        </div>`;
+    }
+    return `<div class="mood-tile" style="${moodToneVars(avg)}">
+        <div class="mood-tile-label">${I18N.t(labelKey)}</div>
+        <div class="mood-verdict-row"><span class="mood-verdict">${I18N.t('stats.mostly', { v: I18N.t(moodVerdictKey(avg)) })}</span></div>
+        <div class="mood-tile-value">
+            <span class="mood-tile-emoji">${getMoodSvg(getEmojiByScore(avg), emojiSize)}</span>
+            <span class="mood-tile-score">${avg.toFixed(1)}</span>
+        </div>
+    </div>`;
+}
+
 function renderStatsItems() {
     const box = document.getElementById('stats-items-container');
     if (!box) return;
 
-    if (!diaryEntries.length) {
-        box.innerHTML = `<p style="text-align:center; color:var(--text-muted); padding:40px 0;">${I18N.t('stats.empty1')}<br>${I18N.t('stats.empty2')}</p>`;
+    // Сноска живёт сразу под графиком — создаём один раз
+    let foot = document.getElementById('stats-footnote');
+    if (!foot) {
+        const section = document.getElementById('stats-chart-section');
+        if (section && section.parentNode) {
+            foot = document.createElement('p');
+            foot.id = 'stats-footnote';
+            foot.className = 'stats-footnote';
+            section.after(foot);
+        }
+    }
+
+    // --- Мало данных ---
+    if (diaryEntries.length < 3) {
+        box.innerHTML = `<div class="mood-card mood-card-empty">
+            <div class="mood-empty-art">
+                ${getMoodSvg('😕', 42)}${getMoodSvg('😊', 52)}${getMoodSvg('😍', 42)}
+            </div>
+            <p class="mood-empty-text">${I18N.t('stats.needMore')}</p>
+            <span class="mood-empty-count">${diaryEntries.length} / 3</span>
+        </div>`;
+        if (foot) foot.innerHTML = '';
         return;
     }
 
+    // --- Расчёты (логика прежняя) ---
     const totalEntries = diaryEntries.length;
     const daysWithEntries = new Set(diaryEntries.map(e => getDateKey(e.date))).size;
     const sortedByDate = [...diaryEntries].sort((a, b) => new Date(a.date) - new Date(b.date));
     const firstEntryDate = new Date(sortedByDate[0].date);
-    const daysSinceFirst = Math.max(1, Math.floor((Date.now() - firstEntryDate) / 86400000));
-    const activityPercent = Math.round((daysWithEntries / daysSinceFirst) * 100);
 
     const moodCounts = {};
     diaryEntries.forEach(e => { moodCounts[e.mood] = (moodCounts[e.mood] || 0) + 1; });
@@ -3070,7 +3125,6 @@ function renderStatsItems() {
     const s7 = getPeriodStats(nowMs - 7 * DAY_MS, nowMs);
     const s30 = getPeriodStats(nowMs - 30 * DAY_MS, nowMs);
     const sAll = getPeriodStats(0, nowMs);
-    const avg7 = s7.avg ?? 0, avg30 = s30.avg ?? 0, avgAll = sAll.avg ?? 0;
 
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
@@ -3084,40 +3138,61 @@ function renderStatsItems() {
         if (!weekWorst || score < weekWorst.score) weekWorst = { emoji: e.mood, score, date: e.date };
     });
 
-    const FLEX = 'display:flex; align-items:center; justify-content:flex-end; gap:8px;';
-    const muted = (txt) => `<span style="font-size:0.8em; color:var(--text-muted);">${txt}</span>`;
-    const shortDate = (d) => I18N.fmtDate(new Date(d), { day: 'numeric', month: 'short' });
-    const row = (label, value, moodClass, style, valueClass) => `
-        <div class="stats-item ${moodClass || ''}">
-            <span class="stats-label">${label}</span>
-            <span class="stats-value${valueClass ? ' ' + valueClass : ''}"${style ? ` style="${style}"` : ''}>${value}</span>
-        </div>`;
-    const avgRow = (label, avg, days) => row(
-        I18N.t(label),
-        muted(days > 0 ? `(${avg.toFixed(1)})` : '—') + (days > 0 ? getMoodSvg(getEmojiByScore(avg), 24) : ''),
-        days > 0 ? getStatsMoodClass(avg) : '', FLEX
-    );
+    // --- Карточка «Среднее настроение» ---
+    const cardTone = sAll.avg !== null ? moodToneVars(sAll.avg) : '';
+    let html = `<div class="mood-card" style="${cardTone}">
+        <div class="mood-card-title">${I18N.t('stats.moodCardTitle')}</div>
+        ${moodTile('stats.period7', s7.avg, s7.days, 58)}
+        ${moodTile('stats.period30', s30.avg, s30.days, 58)}
+        ${moodTile('stats.periodAll', sAll.avg, sAll.days, 58)}
+    </div>`;
 
-    box.innerHTML = [
-        row(I18N.t('stats.bestWeek'),
-            muted(weekBest ? shortDate(weekBest.date) : '—') + (weekBest ? getMoodSvg(weekBest.emoji, 24) : ''),
-            weekBest ? getStatsMoodClass(weekBest.score) : '', FLEX),
-        row(I18N.t('stats.worstWeek'),
-            muted(weekWorst ? shortDate(weekWorst.date) : '—') + (weekWorst ? getMoodSvg(weekWorst.emoji, 24) : ''),
-            weekWorst ? getStatsMoodClass(weekWorst.score) : '', FLEX),
-        row(I18N.t('stats.topMood'),
-            muted(I18N.plural(topMood[1], 'unit.time')) + getMoodSvg(topMood[0], 24),
-            getStatsMoodClass(getMoodScore(topMood[0])), FLEX),
-        avgRow('stats.avg7', avg7, s7.days),
-        avgRow('stats.avg30', avg30, s30.days),
-        avgRow('stats.avgAll', avgAll, sAll.days),
-        row(I18N.t('stats.daysWithEntries'),
-            I18N.t('stats.daysValue', { a: daysWithEntries, b: daysSinceFirst, p: activityPercent })),
-        row(I18N.t('stats.totalEntries'), totalEntries, '', '', 'large'),
-        row(I18N.t('stats.firstEntry'),
-            I18N.fmtDate(firstEntryDate, { day: 'numeric', month: 'long', year: 'numeric' }),
-            '', 'font-size:0.9em;')
-    ].join('');
+    // --- Карточка «Лучшее настроение за 7 дней» ---
+    if (weekBest) {
+        const diff = weekBest.score - (weekWorst ? weekWorst.score : weekBest.score);
+        const swingKey = diff >= 3 ? 'stats.swingWeek' : 'stats.evenWeek';
+        const bestDate = I18N.fmtDate(new Date(weekBest.date), { day: 'numeric', month: 'long' });
+        html += `<div class="mood-card" style="${moodToneVars(weekBest.score)}">
+            <div class="mood-card-title">${I18N.t('stats.bestCardTitle')}</div>
+            <div class="mood-tile is-hero">
+                <div class="mood-tile-label">${bestDate}</div>
+                <div class="mood-verdict-row"><span class="mood-verdict">${I18N.t(swingKey)}</span></div>
+                <div class="mood-tile-value">
+                    <span class="mood-tile-emoji">${getMoodSvg(weekBest.emoji, 66)}</span>
+                    <span class="mood-tile-score">${weekBest.score.toFixed(1)}</span>
+                </div>
+            </div>
+        </div>`;
+    } else {
+        html += `<div class="mood-card">
+            <div class="mood-card-title">${I18N.t('stats.bestCardTitle')}</div>
+            <div class="mood-tile is-empty">
+                <div class="mood-verdict-row"><span class="mood-verdict">${I18N.t('stats.bestEmpty')}</span></div>
+                <div class="mood-tile-value"><span class="mood-tile-dash">—</span></div>
+            </div>
+        </div>`;
+    }
+
+    // --- Компактная карточка «Самое частое настроение» ---
+    const topScore = getMoodScore(topMood[0]);
+    html += `<div class="mood-card mood-card-compact" style="${moodToneVars(topScore === null ? 5 : topScore)}">
+        <div class="mood-card-title">${I18N.t('stats.topMood')}</div>
+        <div class="mood-compact-row">
+            <span class="mood-tile-emoji">${getMoodSvg(topMood[0], 46)}</span>
+            <span class="mood-compact-count">${I18N.plural(topMood[1], 'unit.time')}</span>
+        </div>
+    </div>`;
+
+    box.innerHTML = html;
+
+    // --- Мелкая сноска под графиком ---
+    if (foot) {
+        foot.innerHTML = [
+            `${I18N.t('stats.daysWithEntries')}: <b>${daysWithEntries}</b>`,
+            `${I18N.t('stats.totalEntries')}: <b>${totalEntries}</b>`,
+            `${I18N.t('stats.firstEntry')}: <b>${I18N.fmtDate(firstEntryDate, { day: 'numeric', month: 'long', year: 'numeric' })}</b>`
+        ].join('<span class="stats-footnote-dot">·</span>');
+    }
 }
 
 function openStatsModal() {

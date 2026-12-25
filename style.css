@@ -5539,3 +5539,208 @@ body.theme-blue {
 @media (prefers-reduced-motion: reduce) {
     #triggers-groups-container .trigger-group-toggle svg { transition: none; }
 }
+
+/* ============================================
+   🎭 ЭМОЦИОНАЛЬНЫЕ КАРТОЧКИ СТАТИСТИКИ
+   ============================================ */
+#stats-items-container {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.mood-card {
+    position: relative;
+    border-radius: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border-color);
+    padding: 18px 14px 16px;
+    overflow: hidden;
+    box-shadow: 0 14px 34px -26px rgba(0, 0, 0, .6);
+    animation: moodCardIn .42s cubic-bezier(.22, 1, .36, 1) backwards;
+}
+.mood-card:nth-child(2) { animation-delay: .07s; }
+.mood-card:nth-child(3) { animation-delay: .14s; }
+@keyframes moodCardIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: none; }
+}
+.mood-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--mood-c, var(--accent-color)), transparent);
+    opacity: .9;
+}
+
+.mood-card-title {
+    text-align: center;
+    font-size: .7rem;
+    font-weight: 800;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+}
+
+/* --- плитка периода --- */
+.mood-tile {
+    position: relative;
+    border-radius: 20px;
+    padding: 14px 10px 16px;
+    background: var(--mood-soft, var(--surface-variant));
+    border: 1px solid var(--mood-line, var(--border-color));
+    overflow: hidden;
+}
+.mood-tile + .mood-tile { margin-top: 10px; }
+.mood-tile::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(64% 58% at 50% 62%, var(--mood-glow, transparent), transparent 74%);
+    opacity: .55;
+    pointer-events: none;
+}
+.mood-tile > * { position: relative; }
+
+.mood-tile-label {
+    text-align: center;
+    font-size: .74rem;
+    font-weight: 600;
+    letter-spacing: .08em;
+    color: var(--text-muted);
+}
+
+.mood-verdict-row { text-align: center; margin-top: 7px; }
+.mood-verdict {
+    display: inline-block;
+    padding: 4px 13px;
+    border-radius: 99px;
+    background: var(--surface);
+    border: 1px solid var(--mood-line, var(--border-color));
+    color: var(--mood-c, var(--text-muted));
+    font-size: .8rem;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.mood-tile-value {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 12px;
+}
+.mood-tile-emoji { display: inline-flex; }
+.mood-tile-emoji img {
+    display: block;
+    filter: drop-shadow(0 8px 16px var(--mood-glow, rgba(0, 0, 0, .25)));
+}
+.mood-tile-score {
+    font-size: 2.7rem;
+    font-weight: 800;
+    line-height: .95;
+    letter-spacing: -.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--mood-c, var(--text-muted));
+}
+.mood-tile.is-hero .mood-tile-score { font-size: 3.1rem; }
+.mood-tile-dash {
+    font-size: 2.4rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    line-height: 1;
+}
+
+.mood-tile.is-empty {
+    background: var(--surface-variant);
+    border-style: dashed;
+    border-color: var(--border-color);
+}
+.mood-tile.is-empty::before { display: none; }
+.mood-tile.is-empty .mood-verdict {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+/* --- компактная карточка --- */
+.mood-card-compact { padding: 16px 14px; }
+.mood-compact-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+}
+.mood-compact-count {
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: var(--mood-c, var(--text-color));
+    letter-spacing: -.01em;
+}
+
+/* --- пустое состояние --- */
+.mood-card-empty {
+    text-align: center;
+    padding: 30px 20px 26px;
+}
+.mood-empty-art {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+.mood-empty-art img { display: block; opacity: .55; }
+.mood-empty-art img:nth-child(2) { opacity: 1; }
+.mood-empty-text {
+    margin: 0;
+    font-size: .95rem;
+    font-weight: 600;
+    color: var(--text-color);
+    line-height: 1.5;
+}
+.mood-empty-count {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 4px 14px;
+    border-radius: 99px;
+    background: var(--surface-variant);
+    border: 1px solid var(--border-color);
+    font-size: .78rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+
+/* --- сноска под графиком --- */
+.stats-footnote {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin: 16px 6px 6px;
+    font-size: .71rem;
+    line-height: 1.7;
+    color: var(--text-muted);
+    text-align: center;
+}
+.stats-footnote b {
+    color: var(--text-color);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.stats-footnote-dot { opacity: .45; }
+.stats-footnote:empty { display: none; }
+
+@media (max-width: 360px) {
+    .mood-tile-score { font-size: 2.3rem; }
+    .mood-tile.is-hero .mood-tile-score { font-size: 2.6rem; }
+    .mood-tile-value { gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mood-card { animation: none; }
+}
